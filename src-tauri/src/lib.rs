@@ -6,7 +6,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Emitter, Manager};
+
+mod input;
 
 #[cfg(windows)]
 #[derive(Default)]
@@ -319,14 +321,24 @@ fn toggle_main(app: &AppHandle) {
     }
 }
 
+fn toggle_keyboard(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("keyboard") {
+        if window.is_visible().unwrap_or(false) {
+            let _ = window.hide();
+        } else { let _ = window.show(); }
+    }
+}
+
 /// 创建系统托盘图标：
 /// - 左键点击 → 切换桌宠显隐
 /// - 右键菜单 → 显示/隐藏、退出（桌宠隐藏后仍可通过它操作）
 fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let toggle_i = MenuItem::with_id(app, "toggle", "显示 / 隐藏", true, None::<&str>)?;
+    let keyboard_i = MenuItem::with_id(app, "keyboard", "显示 / 隐藏键鼠", true, None::<&str>)?;
+    let keyboard_settings_i = MenuItem::with_id(app, "keyboard-settings", "键鼠设置", true, None::<&str>)?;
     let quit_i = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
     let sep = PredefinedMenuItem::separator(app)?;
-    let menu = Menu::with_items(app, &[&toggle_i, &sep, &quit_i])?;
+    let menu = Menu::with_items(app, &[&toggle_i, &keyboard_i, &keyboard_settings_i, &sep, &quit_i])?;
 
     let mut builder = TrayIconBuilder::with_id("main-tray")
         .tooltip("oneno 桌宠")
@@ -334,6 +346,10 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id.as_ref() {
             "toggle" => toggle_main(app),
+            "keyboard" => toggle_keyboard(app),
+            "keyboard-settings" => {
+                let _ = app.emit_to("settings", "keyboard-open-settings", ());
+            },
             "quit" => app.exit(0),
             _ => {}
         })
@@ -593,6 +609,17 @@ pub fn run() {
                         eprintln!("注册 F12 快捷键失败: {error}");
                     }
                 });
+            }
+            let handle = app.handle().clone();
+            input::start(move |event| { let _ = handle.emit_to("keyboard", "desktop-input", event); });
+            if let Some(window) = app.get_webview_window("keyboard") {
+                if let (Ok(Some(monitor)), Ok(size)) = (window.primary_monitor(), window.outer_size()) {
+                    let area = monitor.work_area();
+                    let margin = (24.0 * monitor.scale_factor()).round() as i32;
+                    let x = area.position.x + (area.size.width as i32 - size.width as i32 - margin).max(0);
+                    let y = area.position.y + (area.size.height as i32 - size.height as i32 - margin).max(0);
+                    let _ = window.set_position(tauri::PhysicalPosition::new(x, y));
+                }
             }
             build_tray(app.handle())?;
             Ok(())

@@ -1,4 +1,6 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { listen } from "@tauri-apps/api/event";
+import { resetKeyboardControls, setupKeyboardControls } from "./keyboard/controls";
 import { invoke } from "@tauri-apps/api/core";
 import { getVersion } from "@tauri-apps/api/app";
 import { open } from "@tauri-apps/plugin-dialog";
@@ -141,6 +143,13 @@ async function main(): Promise<void> {
 
   setupWindowControls();
   setupNav();
+  await setupKeyboardControls();
+  await listen("keyboard-open-settings", async () => {
+    await win.show();
+    await win.unminimize();
+    await win.setFocus();
+    byId<HTMLButtonElement>("nav").querySelector<HTMLButtonElement>('[data-panel="keyboard"]')?.click();
+  });
   setStatic();
   bindActiveCharacter();
   bindAppearance();
@@ -1583,6 +1592,7 @@ function bindReset(): void {
       autostart: config.autostart,
       reminders: makeDefaultReminders(), // 深重建，避免与 DEFAULT_CONFIG.reminders 共享引用
     };
+    await resetKeyboardControls();
     setHiddenBuiltins(config.hiddenBuiltins); // 清空隐藏 → 内置素材恢复显示
     syncControls();
     await refreshOverview();

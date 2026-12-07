@@ -3,8 +3,6 @@ import type { Window } from "@tauri-apps/api/window";
 const DRAG_THRESHOLD = 5; // px：小于该位移视为点击
 
 export interface DragCallbacks {
-  /** 位移小于阈值、判定为点击时触发（可选；桌宠单击无动作，可不提供） */
-  onClick?: () => void;
   /** 越过阈值、开始拖动窗口时触发（用于切到「拖拽」造型） */
   onDragStart?: () => void;
   /** 拖动结束（松开左键）时触发，用于回到待机造型。仅由真实的鼠标释放信号触发，与计时无关 */
@@ -40,7 +38,7 @@ export class DragController {
     window.addEventListener("mouseup", this.onUp);
   }
 
-  /** 桌宠锁定时禁用拖动，但保留点击反馈。 */
+  /** 桌宠锁定时禁用拖动。 */
   setEnabled(enabled: boolean): void {
     this.enabled = enabled;
   }
@@ -49,7 +47,6 @@ export class DragController {
     if (e.button !== 0) return; // 仅左键
     if (!this.enabled) {
       this.pressing = false;
-      this.cb.onClick?.();
       return;
     }
     // 上一次拖拽若因原生拖动吞掉释放事件而未收尾，这里先补一次结束，避免状态残留
@@ -83,7 +80,6 @@ export class DragController {
       this.finishDrag();
     } else if (this.pressing) {
       this.pressing = false;
-      this.cb.onClick?.();
     }
   };
 

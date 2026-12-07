@@ -2483,6 +2483,7 @@ dependencies = [
  "tauri-plugin-single-instance",
  "tauri-plugin-updater",
  "webview2-com",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]

@@ -1,27 +1,27 @@
 :root {
-  --bg: #fffdf9;
+  --bg: #f8f9f6;
   --card: #ffffff;
-  --sidebar: #fbf6ef;
-  --text: #4a3b33;
-  --muted: #8a7a6e;
-  --line: #e7e0d6;
-  --tint: #fbf3ec;
-  --accent: #dda68d;
-  --accent-dark: #8a5a3b;
+  --sidebar: #f0f2ed;
+  --text: #252b25;
+  --muted: #697168;
+  --line: #d9ddd4;
+  --tint: #eff3e5;
+  --accent: #9bbd18;
+  --accent-dark: #566d00;
   --danger: #c0553b;
 }
 
 :root[data-theme="dark"] {
-  --bg: #211d1b;
-  --card: #2b2522;
-  --sidebar: #261f1c;
-  --text: #f3e8df;
-  --muted: #b9a79b;
-  --line: #493b34;
-  --tint: #352b26;
-  --accent: #d89b7e;
-  --accent-dark: #efb99b;
-  --danger: #e17f6b;
+  --bg: #111318;
+  --card: #191b21;
+  --sidebar: #111318;
+  --text: #e4e6eb;
+  --muted: #9299a8;
+  --line: #30333d;
+  --tint: #25272e;
+  --accent: #c7f52b;
+  --accent-dark: #c7f52b;
+  --danger: #ff777c;
 }
 
 * {
@@ -154,7 +154,7 @@ body {
 }
 
 .win-btn:hover {
-  background: #efe4d6;
+  background: #e7eddb;
   color: var(--text);
 }
 
@@ -225,7 +225,7 @@ body {
 }
 
 .nav-item:hover {
-  background: #f4ece1;
+  background: #e7eddb;
 }
 
 .nav-item.is-active {
@@ -347,7 +347,7 @@ body {
   width: 116px;
   height: 116px;
   border-radius: 22px;
-  background: #fcfaf6;
+  background: #f3f5ef;
   border: 1px solid var(--line);
   display: flex;
   align-items: center;
@@ -381,7 +381,7 @@ body {
   font-size: 12px;
   color: var(--accent-dark);
   background: var(--tint);
-  border: 1px solid #eddccb;
+  border: 1px solid #d9ddd4;
   padding: 2px 10px;
   border-radius: 999px;
 }
@@ -472,7 +472,7 @@ body {
   padding: 3px;
   border: 1px solid var(--line);
   border-radius: 10px;
-  background: #fcfaf6;
+  background: #f3f5ef;
   cursor: pointer;
   overflow: hidden;
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
@@ -560,7 +560,7 @@ body {
   padding: 0;
   border: 1.5px solid var(--line);
   border-radius: 10px;
-  background: #fcfaf6;
+  background: #f3f5ef;
   cursor: pointer;
   overflow: hidden;
   display: flex;
@@ -673,7 +673,7 @@ input[type="range"] {
   width: 44px;
   height: 24px;
   border-radius: 999px;
-  background: #e2d5c6;
+  background: #b8beb2;
   transition: background 0.18s ease;
 }
 
@@ -791,11 +791,11 @@ input.rm-text {
   max-width: 420px;
   padding: 6px 11px;
   font-size: 13px;
-  background: #fcfaf6;
+  background: #f3f5ef;
 }
 
 input.rm-text::placeholder {
-  color: #b3a294;
+  color: #9299a8;
 }
 
 input.rm-text:focus {
@@ -820,7 +820,7 @@ textarea.rm-phrases {
   border: 1px solid var(--line);
   border-radius: 8px;
   padding: 8px 10px;
-  background: #fcfaf6;
+  background: #f3f5ef;
   color: var(--text);
   font-family: inherit;
   font-size: 13px;
@@ -837,7 +837,7 @@ textarea.rm-phrases:focus {
   background: #fff;
 }
 textarea.rm-phrases::placeholder {
-  color: #b3a294;
+  color: #9299a8;
 }
 
 .rm-phrases-hint {
@@ -883,7 +883,7 @@ input.rm-num {
 }
 
 .btn-primary:hover {
-  background: #7a4e32;
+  background: #566d00;
 }
 
 .btn-ghost {
@@ -982,7 +982,7 @@ input.rm-num {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: #fcfaf6;
+  background: #f3f5ef;
   overflow: hidden;
 }
 
@@ -1106,7 +1106,7 @@ input.rm-num {
   height: 56px;
   border-radius: 16px;
   overflow: hidden;
-  background: #fcfaf6;
+  background: #f3f5ef;
   border: 1px solid var(--line);
   display: flex;
   align-items: center;
@@ -1270,7 +1270,7 @@ input.rm-num {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #e2d0bd;
+  background: #bec6b5;
   border: 3px solid transparent;
   border-radius: 999px;
   background-clip: padding-box;
@@ -1293,78 +1293,98 @@ input.rm-num {
 
 /* 深色主题的控件覆盖：避免沿用浅色背景导致文字对比度不足。 */
 :root[data-theme="dark"] .nav-item:hover {
-  background: #352d29;
+  background: #25272e;
   color: var(--text);
 }
 
 :root[data-theme="dark"] .nav-icon {
-  background: #f5eee8;
-  color: #b8795f;
+  background: #25272e;
+  color: #c7f52b;
 }
 
 :root[data-theme="dark"] .nav-item.is-active .nav-icon {
   background: var(--accent-dark);
-  color: #2b211d;
+  color: #151711;
 }
 
 :root[data-theme="dark"] input[type="number"],
 :root[data-theme="dark"] input[type="text"] {
-  background: #332b28;
+  background: #25272e;
   color: var(--text);
 }
 
 :root[data-theme="dark"] input.rm-text {
-  background: #332b28;
+  background: #25272e;
 }
 
 :root[data-theme="dark"] input.rm-text:focus {
-  background: #3b302c;
+  background: #30333d;
 }
 
 :root[data-theme="dark"] textarea.rm-phrases {
-  background: #332b28;
+  background: #25272e;
 }
 :root[data-theme="dark"] textarea.rm-phrases:focus {
-  background: #3b302c;
+  background: #30333d;
 }
 :root[data-theme="dark"] textarea.rm-phrases::placeholder {
-  color: #c7b7ab;
+  color: #aeb4c1;
   opacity: 1;
 }
 
 :root[data-theme="dark"] input[type="number"]::placeholder,
 :root[data-theme="dark"] input[type="text"]::placeholder,
 :root[data-theme="dark"] input.rm-text::placeholder {
-  color: #c7b7ab;
+  color: #aeb4c1;
   opacity: 1;
 }
 
 :root[data-theme="dark"] .btn-ghost {
-  color: #f0c0a7;
-  border-color: #6a5044;
+  color: #c7f52b;
+  border-color: #454852;
 }
 
 :root[data-theme="dark"] .btn-ghost:hover {
-  background: #3b302c;
-  color: #ffd6c1;
+  background: #30333d;
+  color: #e3ff83;
 }
 
 /* 分段控件容器底色：浅色主题为纯白（与卡片同色，仅靠描边区分）；
    深色主题必须换成暗色 —— 否则整块 .seg 会在暗色卡片上突出一块白底，
-   叠在上面的浅色文字（#d2c1b6）几乎看不清，选中的浅桃色药丸也与白底糊在一起。 */
+   叠在上面的浅色文字（#aeb4c1）几乎看不清，选中的浅桃色药丸也与白底糊在一起。 */
 :root[data-theme="dark"] .seg {
-  background: #332b28;
+  background: #25272e;
 }
 
 :root[data-theme="dark"] .seg-btn {
-  color: #d2c1b6;
+  color: #aeb4c1;
 }
 
 :root[data-theme="dark"] .seg-btn.is-active {
-  color: #2b211d;
+  color: #151711;
 }
 
-/* 标题栏窗口按钮：hover 底色原本写死成浅色 #efe4d6，深色主题下是一块突兀的浅色块，换成暗色。 */
+/* 标题栏窗口按钮：hover 底色原本写死成浅色 #e7eddb，深色主题下是一块突兀的浅色块，换成暗色。 */
 :root[data-theme="dark"] .win-btn:hover {
-  background: #3b302c;
+  background: #30333d;
 }
+
+/* 键鼠选项与深色主题统一使用黑灰底色和亮绿色。 */
+select { margin-left: auto; min-width: 110px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--text); font: inherit; }
+select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+:root[data-theme="dark"] .switch-track { background: #414550; }
+:root[data-theme="dark"] .switch input:checked + .switch-track { background: #c7f52b; }
+:root[data-theme="dark"] .switch input:checked + .switch-track::after { background: #151711; }
+:root[data-theme="dark"] .overview-avatar,
+:root[data-theme="dark"] .asset-preview-trigger,
+:root[data-theme="dark"] select { background: #25272e; }
+
+.sidebar { overflow-y: auto; }
+:root[data-theme="dark"] .avatar-opt,
+:root[data-theme="dark"] .asset-cell,
+:root[data-theme="dark"] .about-logo,
+:root[data-theme="dark"] .brand-logo { background: #25272e; }
+:root[data-theme="dark"] .btn-primary,
+:root[data-theme="dark"] .asset-cell.is-selected .asset-check { color: #151711; }
+:root[data-theme="dark"] .asset-check { background: #414550; }
+:root[data-theme="dark"] .btn-primary:hover { background: #b3dc25; }

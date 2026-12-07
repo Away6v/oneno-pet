@@ -38,8 +38,8 @@ const ICONS = {
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/></svg>',
   clock:
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.6"/><path d="M12 7.4V12l3.1 1.9"/></svg>',
-  heart: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20.8 8.8c0 5.4-8.8 10.2-8.8 10.2S3.2 14.2 3.2 8.8A4.7 4.7 0 0 1 12 6.2a4.7 4.7 0 0 1 8.8 2.6Z"/></svg>',
   moon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 15.5A8.7 8.7 0 0 1 8.5 4 8.7 8.7 0 1 0 20 15.5Z"/></svg>',
+  keyboard: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M5 9h.01M8 9h.01M11 9h.01M14 9h.01M17 9h.01M20 9h.01M5 12h.01M8 12h.01M11 12h.01M14 12h.01M17 12h.01M20 12h.01M7 15h10"/></svg>',
   check: '<path d="M5 12.5 9.3 17 19 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>',
 } as const;
 
@@ -47,7 +47,7 @@ const ICONS = {
 // 给任一项加 children 即成为可展开父项，点击会展开二级环（见 expand / collapseLevel2）。
 // ⚠️ 每个菜单项 id 必须唯一（含二级）——expand() 靠 id 匹配高亮父项/淡出其余项。
 const MENU: RadialItem[] = [
-  { id: "pet", label: "摸摸", icon: ICONS.heart, action: interactPet },
+  { id: "keyboard", label: "键鼠", icon: ICONS.keyboard, action: toggleKeyboard },
   { id: "quiet", label: "勿扰", icon: ICONS.moon, action: toggleQuietMode },
   {
     id: "countdown",
@@ -70,8 +70,8 @@ const L1_IN = 30; // 一级扇环内半径（头像半径 32，留约 3px 空隙
 const L1_OUT = 60; // 一级扇环外半径
 const L2_IN = 70; // 二级扇环内半径（落在一级之外，留约 6px 空隙）
 const L2_OUT = 100; // 二级扇环外半径
-const L1_SPAN = 36; // 一级每项角宽（度）
-const L1_GAP = 7; // 一级相邻项角间隙（度）：留一点缝，多项拼成扇形
+const L1_SPAN = 30; // 一级每项角宽（度）
+const L1_GAP = 5; // 一级相邻项角间隙（度）：留一点缝，多项拼成扇形
 const L2_SPAN = 24; // 二级每项角宽（度）
 const L2_GAP = 6; // 二级相邻项角间隙（度）
 const L1_ICON = 18; // 一级图标像素
@@ -247,7 +247,7 @@ function buildLevel1(): void {
   const layer = layerEl();
   layer.querySelectorAll(".node--l1").forEach((n) => n.remove());
   const visibleItems = MENU.filter((item) =>
-    item.id === "settings" || current.rightClickMenu[item.id as keyof AppConfig["rightClickMenu"]],
+    item.id === "settings" || item.id === "keyboard" || current.rightClickMenu[item.id as keyof AppConfig["rightClickMenu"]],
   );
   const n = visibleItems.length;
   const total = n * L1_SPAN + (n - 1) * L1_GAP; // 扇形总角跨度
@@ -408,6 +408,14 @@ function closeMenu(): void {
 }
 
 // —— 动作 ——
+async function toggleKeyboard(): Promise<void> {
+  const keyboard = await WebviewWindow.getByLabel("keyboard");
+  if (!keyboard) return;
+  if (await keyboard.isVisible()) {
+    await keyboard.hide();
+  } else { await keyboard.show(); }
+  closeMenu();
+}
 async function openSettings(): Promise<void> {
   closeMenu();
   const settings = await WebviewWindow.getByLabel("settings");
@@ -429,11 +437,6 @@ async function persistMenuConfig(next: AppConfig): Promise<void> {
   }
 }
 
-function interactPet(): void {
-  void emitSpeak({ text: "今天也要被好好照顾哦～", durationMs: 2600, source: "interaction" });
-  window.setTimeout(closeMenu, 180);
-}
-
 async function toggleQuietMode(): Promise<void> {
   const next: AppConfig = {
     ...current,
@@ -444,7 +447,7 @@ async function toggleQuietMode(): Promise<void> {
   void emitSpeak({
     text: next.appMode === "doNotDisturb" ? "好哒，我先安静一会儿。" : "我回来陪你啦～",
     durationMs: 2400,
-    source: next.appMode === "doNotDisturb" ? "rest" : "interaction",
+    source: next.appMode === "doNotDisturb" ? "rest" : undefined,
   });
   window.setTimeout(closeMenu, 180);
 }

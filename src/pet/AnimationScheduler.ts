@@ -81,10 +81,9 @@ export class AnimationScheduler {
   }
 
   /** 播放一次互动动作，结束后回到当前待机状态；素材缺少专用标签时回退到可用待机动作。 */
-  playInteraction(kind: "pet" | "rest" | "celebrate"): void {
+  playInteraction(kind: "rest" | "celebrate"): void {
     if (!this.running || this.dragging) return;
     const keywords: Record<string, string[]> = {
-      pet: ["poke", "hug", "kiss", "peck", "hi", "clap"],
       rest: ["sleep", "doze", "quilt", "cuddle"],
       celebrate: ["cheer", "rose", "sugar", "giverose"],
     };

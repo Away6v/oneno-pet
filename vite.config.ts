@@ -31,6 +31,7 @@ export default defineConfig({
         settings: fileURLToPath(new URL("./settings.html", import.meta.url)),
         speech: fileURLToPath(new URL("./speech.html", import.meta.url)),
         countdown: fileURLToPath(new URL("./countdown.html", import.meta.url)),
+        keyboard: fileURLToPath(new URL("./keyboard.html", import.meta.url)),
       },
     },
   },

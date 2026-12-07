@@ -154,7 +154,6 @@ export function normalize(raw: Partial<AppConfig>): AppConfig {
   cfg.appMode = mode === "doNotDisturb" ? mode : "companion";
   const rawRightClickMenu = ((raw as Record<string, unknown>).rightClickMenu ?? {}) as Record<string, unknown>;
   cfg.rightClickMenu = {
-    pet: typeof rawRightClickMenu.pet === "boolean" ? rawRightClickMenu.pet : DEFAULT_CONFIG.rightClickMenu.pet,
     quiet: typeof rawRightClickMenu.quiet === "boolean" ? rawRightClickMenu.quiet : DEFAULT_CONFIG.rightClickMenu.quiet,
     countdown: typeof rawRightClickMenu.countdown === "boolean" ? rawRightClickMenu.countdown : DEFAULT_CONFIG.rightClickMenu.countdown,
   };

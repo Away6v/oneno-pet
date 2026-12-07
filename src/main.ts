@@ -106,7 +106,7 @@ async function main(): Promise<void> {
     singleActionId: config.singleActionIds[config.activeCharacter],
   });
   await scheduler.start();
-  interactionHandler = (source) => scheduler.playInteraction(source === "interaction" ? "pet" : source);
+  interactionHandler = (source) => scheduler.playInteraction(source);
   await applyDesktopOptions(config);
 
   const safeSave = async (): Promise<void> => {
@@ -139,11 +139,6 @@ async function main(): Promise<void> {
       dragging = false;
       scheduler.endDrag();
       void settlePosition();
-    },
-    onClick: () => {
-      if (config.appMode === "doNotDisturb") return;
-      scheduler.playInteraction("pet");
-      void showSpeech({ text: "摸摸收到啦～", durationMs: 1600 });
     },
   });
   dragController.setEnabled(!config.desktop.locked);

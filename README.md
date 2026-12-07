@@ -9,7 +9,9 @@
 - 拖拽反馈：拖动时展示「拖拽」造型并保持，松手后回到待机
 - 角色切换：一二 / 布布，可更换角色头像
 - 外观调节：宠物大小（20 ~ 200px）、透明度（30% ~ 100%）
-- 右键放射扇环菜单：中心头像 / 下班倒计时 / 设置 / 退出
+- 右键放射扇环菜单：键鼠 / 勿扰 / 下班倒计时 / 设置
+- 键鼠显示：通过桌宠右键菜单或托盘显示独立键鼠窗口；右键键鼠窗口或通过托盘的「键鼠设置」，在统一设置窗口中调整键盘布局、角度、大小、透明度、区域边框和鼠标穿透。穿透开启后，仍可通过托盘打开设置。键鼠显示仅支持 Windows，输入监听用于驱动本地动画。
+- 键鼠模型参考 KuroCat，许可证见 [LICENSE-KuroCat.txt](LICENSE-KuroCat.txt)。
 - 气泡会话框：桌宠会从头顶冒出气泡说话，闲置时可在「提醒」页开关随机碎碎念
 - 定时提醒：久坐 / 喝水 / 下班三类提醒，支持「每隔一段时间」与「每天定时」两种触发方式，文案与关闭方式（自动 / 手动确认）均可自定义
 - 下班倒计时面板：独立窗口贴在人物下方、中轴与人物对齐；桌宠贴近屏幕底部时自动翻到人物上方（气泡层级始终更高）。每秒刷新距离下班的剩余时间，右键菜单项即开关
@@ -25,7 +27,7 @@
 
 - **Tauri v2**（Rust 后端 + 系统 WebView2，产物体积小、内存占用低）
 - **Vite + TypeScript + 原生 DOM**（不引入前端框架）
-- 极简依赖：前端仅 `@tauri-apps/api`、`@tauri-apps/plugin-dialog`、`@tauri-apps/plugin-updater`；Rust 仅 `tauri`（启用 `protocol-asset`、`tray-icon`）、`tauri-plugin-single-instance`、`tauri-plugin-dialog`、`tauri-plugin-updater`、`serde`、`serde_json`
+- 前端使用 `@tauri-apps/api`、`@tauri-apps/plugin-dialog`、`@tauri-apps/plugin-updater` 和 `three`；Rust 使用 `tauri`、`tauri-plugin-single-instance`、`tauri-plugin-dialog`、`tauri-plugin-updater`、`serde`、`serde_json`，Windows 键鼠监听使用 `windows-sys`
 - 文件读写走 Rust 自定义命令（`std::fs`），未引入额外文件系统 / 存储插件
 - 没有 process 插件：Windows 上更新安装程序启动后由 `tauri-plugin-updater` 直接结束进程，安装程序（NSIS）负责把应用拉起来，前端无需 `relaunch()`
 

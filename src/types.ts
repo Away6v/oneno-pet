@@ -12,7 +12,6 @@ export type ReminderCloseMode = "auto" | "manual";
 export type AppMode = "companion" | "doNotDisturb";
 /** 右键菜单中可配置显示的快捷功能 */
 export interface RightClickMenuConfig {
-  pet: boolean;
   quiet: boolean;
   countdown: boolean;
 }
@@ -215,7 +214,7 @@ export const DEFAULT_CONFIG: AppConfig = {
   autoCheckUpdate: true,
   allowDevTools: false,
   appMode: "companion",
-  rightClickMenu: { pet: true, quiet: true, countdown: true },
+  rightClickMenu: { quiet: true, countdown: true },
   quietUntil: null,
   theme: "system",
   desktop: {
@@ -272,7 +271,7 @@ export interface SpeakPayload {
   /** 手动关闭时确认按钮的文案（缺省「知道了」） */
   confirmText?: string;
   /** 触发来源，用于让主窗口同步播放互动动作 */
-  source?: "interaction" | "rest" | "celebrate";
+  source?: "rest" | "celebrate";
 }
 
 /** 主窗口定位完气泡窗口后，通知气泡窗口渲染并显示的载荷 */
