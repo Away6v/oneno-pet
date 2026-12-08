@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>一二和布布敲键盘 · YIERBUBU</title>
+  </head>
+  <body>
+    <main class="bear-app">
+      <header class="scene-header">
+        <h1>一二和布布敲键盘</h1>
+        <fieldset id="characters">
+          <legend class="visually-hidden">选择角色</legend>
+          <label><input type="radio" name="character" value="一二" checked /><span>一二</span></label>
+          <label><input type="radio" name="character" value="布布" /><span>布布</span></label>
+        </fieldset>
+        <label class="projection-setting"><input id="pet-key-projection" type="checkbox"> 按键投影</label>
+      </header>
+      <div class="scene-stage">
+        <canvas id="bear-scene" width="600" height="500" role="img" aria-label="一二坐在键盘和鼠标前">
+          一二和布布的动画需要浏览器支持 Canvas。
+        </canvas>
+        <div id="key-projections" aria-hidden="true"></div>
+      </div>
+      <p class="bear-hint">移动鼠标、敲键盘、点按键帽，按住头顶揉一揉，或按住左脸颊捏一捏</p>
+      <p id="press-status" class="visually-hidden" role="status"></p>
+    </main>
+    <script type="module" src="/src/yierbubu/main.ts"></script>
+  </body>
+</html>
+

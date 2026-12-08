@@ -1,6 +1,6 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { listen } from "@tauri-apps/api/event";
 import { resetKeyboardControls, setupKeyboardControls } from "./keyboard/controls";
+import { setupYierbubuControls } from "./yierbubu/controls";
 import { invoke } from "@tauri-apps/api/core";
 import { getVersion } from "@tauri-apps/api/app";
 import { open } from "@tauri-apps/plugin-dialog";
@@ -144,11 +144,18 @@ async function main(): Promise<void> {
   setupWindowControls();
   setupNav();
   await setupKeyboardControls();
-  await listen("keyboard-open-settings", async () => {
+  await setupYierbubuControls();
+  await win.listen("keyboard-open-settings", async () => {
     await win.show();
     await win.unminimize();
     await win.setFocus();
     byId<HTMLButtonElement>("nav").querySelector<HTMLButtonElement>('[data-panel="keyboard"]')?.click();
+  });
+  await win.listen("yierbubu-open-settings", async () => {
+    await win.show();
+    await win.unminimize();
+    await win.setFocus();
+    byId<HTMLButtonElement>("nav").querySelector<HTMLButtonElement>('[data-panel="yierbubu"]')?.click();
   });
   setStatic();
   bindActiveCharacter();

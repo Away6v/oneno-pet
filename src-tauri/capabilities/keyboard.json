@@ -2,7 +2,9 @@
   "identifier": "keyboard-capability",
   "description": "键鼠窗口与配置窗口权限",
   "windows": [
-    "keyboard"
+    "keyboard",
+    "yierbubu",
+    "yierbubu-menu"
   ],
   "permissions": [
     "core:default",

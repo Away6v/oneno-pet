@@ -300,33 +300,61 @@ fn set_autostart(enabled: bool) -> Result<(), String> {
     }
 }
 
-/// 显示指定窗口（取消最小化并聚焦）
-fn show_window(app: &AppHandle, label: &str) {
-    if let Some(w) = app.get_webview_window(label) {
-        let _ = w.show();
-        let _ = w.unminimize();
-        let _ = w.set_focus();
+// 串行处理模式切换，避免不同入口同时显示多个窗口。
+static MODE_VISIBILITY_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn update_mode_visibility(app: &AppHandle, mode: &str, visible: bool) -> Result<(), String> {
+    if !["main", "keyboard", "yierbubu"].contains(&mode) {
+        return Err("未知的显示模式".into());
     }
+    let _guard = MODE_VISIBILITY_LOCK.lock().map_err(|error| error.to_string())?;
+    let target = app.get_webview_window(mode).ok_or("找不到显示窗口")?;
+    if visible {
+        for other in ["main", "keyboard", "yierbubu"] {
+            if other == mode { continue; }
+            if let Some(window) = app.get_webview_window(other) {
+                window.hide().map_err(|error| error.to_string())?;
+                if other != "main" {
+                    let _ = app.emit_to("settings", &format!("{other}-visibility-changed"), false);
+                }
+            }
+            let auxiliary: &[&str] = match other {
+                "main" => &["menu", "speech", "countdown"],
+                "yierbubu" => &["yierbubu-menu"],
+                _ => &[],
+            };
+            for label in auxiliary {
+                if let Some(window) = app.get_webview_window(label) { let _ = window.hide(); }
+            }
+        }
+        target.show().map_err(|error| error.to_string())?;
+    } else {
+        target.hide().map_err(|error| error.to_string())?;
+        if mode == "yierbubu" {
+            if let Some(menu) = app.get_webview_window("yierbubu-menu") { let _ = menu.hide(); }
+        }
+    }
+    if mode != "main" {
+        let _ = app.emit_to("settings", &format!("{mode}-visibility-changed"), visible);
+    }
+    Ok(())
 }
 
-/// 切换桌宠主窗口的显示 / 隐藏
-fn toggle_main(app: &AppHandle) {
-    if let Some(w) = app.get_webview_window("main") {
-        if w.is_visible().unwrap_or(true) {
-            let _ = w.hide();
-        } else {
-            let _ = w.show();
-            let _ = w.set_focus();
+fn toggle_mode(app: &AppHandle, mode: &str) {
+    if let Some(window) = app.get_webview_window(mode) {
+        let visible = !window.is_visible().unwrap_or(false);
+        if update_mode_visibility(app, mode, visible).is_ok() && visible && mode == "main" {
+            let _ = window.set_focus();
+        }
+        if visible && mode == "yierbubu" {
+            let _ = app.emit_to("yierbubu", "pet-show", ());
         }
     }
 }
 
-fn toggle_keyboard(app: &AppHandle) {
-    if let Some(window) = app.get_webview_window("keyboard") {
-        if window.is_visible().unwrap_or(false) {
-            let _ = window.hide();
-        } else { let _ = window.show(); }
-    }
+#[tauri::command]
+fn set_mode_visible(app: AppHandle, mode: String, visible: bool) -> Result<(), String> {
+    update_mode_visibility(&app, &mode, visible)
 }
 
 /// 创建系统托盘图标：
@@ -336,19 +364,32 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let toggle_i = MenuItem::with_id(app, "toggle", "显示 / 隐藏", true, None::<&str>)?;
     let keyboard_i = MenuItem::with_id(app, "keyboard", "显示 / 隐藏键鼠", true, None::<&str>)?;
     let keyboard_settings_i = MenuItem::with_id(app, "keyboard-settings", "键鼠设置", true, None::<&str>)?;
+    let yierbubu_i = MenuItem::with_id(app, "yierbubu", "显示 / 隐藏一二布布", true, None::<&str>)?;
+    let yierbubu_settings_i = MenuItem::with_id(app, "yierbubu-settings", "一二布布设置", true, None::<&str>)?;
+    let yierbubu_input_i = MenuItem::with_id(app, "yierbubu-input", "暂停 / 恢复一二布布响应", true, None::<&str>)?;
+    let yierbubu_through_i = MenuItem::with_id(app, "yierbubu-through", "切换一二布布穿透", true, None::<&str>)?;
+    let yierbubu_reset_i = MenuItem::with_id(app, "yierbubu-reset", "重置一二布布位置", true, None::<&str>)?;
+    let yierbubu_exit_i = MenuItem::with_id(app, "yierbubu-exit", "一二布布下班", true, None::<&str>)?;
     let quit_i = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
     let sep = PredefinedMenuItem::separator(app)?;
-    let menu = Menu::with_items(app, &[&toggle_i, &keyboard_i, &keyboard_settings_i, &sep, &quit_i])?;
+    let menu = Menu::with_items(app, &[&toggle_i, &keyboard_i, &keyboard_settings_i, &yierbubu_i, &yierbubu_settings_i, &yierbubu_input_i, &yierbubu_through_i, &yierbubu_reset_i, &yierbubu_exit_i, &sep, &quit_i])?;
 
     let mut builder = TrayIconBuilder::with_id("main-tray")
         .tooltip("oneno 桌宠")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id.as_ref() {
-            "toggle" => toggle_main(app),
-            "keyboard" => toggle_keyboard(app),
+            "toggle" => toggle_mode(app, "main"),
+            "keyboard" => toggle_mode(app, "keyboard"),
             "keyboard-settings" => {
                 let _ = app.emit_to("settings", "keyboard-open-settings", ());
+            },
+            "yierbubu" => toggle_mode(app, "yierbubu"),
+            "yierbubu-settings" => {
+                let _ = app.emit_to("settings", "yierbubu-open-settings", ());
+            },
+            "yierbubu-input" | "yierbubu-through" | "yierbubu-reset" | "yierbubu-exit" => {
+                let _ = app.emit_to("yierbubu", "yierbubu-tray-action", event.id.as_ref());
             },
             "quit" => app.exit(0),
             _ => {}
@@ -360,7 +401,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
                 ..
             } = event
             {
-                toggle_main(tray.app_handle());
+                toggle_mode(tray.app_handle(), "main");
             }
         });
 
@@ -443,7 +484,11 @@ fn raise_window(_app: AppHandle, _label: String) -> Result<(), String> {
 ///
 /// 由 `tauri-plugin-single-instance` 在**第一个实例**里回调（第二个进程此刻已自行退出）。
 fn focus_existing_pet(app: &AppHandle) {
-    show_window(app, "main");
+    let _ = update_mode_visibility(app, "main", true);
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+    }
     #[cfg(windows)]
     if let Some(w) = app.get_webview_window("main") {
         if let Err(e) = topmost::raise(&w) {
@@ -611,7 +656,10 @@ pub fn run() {
                 });
             }
             let handle = app.handle().clone();
-            input::start(move |event| { let _ = handle.emit_to("keyboard", "desktop-input", event); });
+            input::start(move |event| {
+                let _ = handle.emit_to("keyboard", "desktop-input", &event);
+                let _ = handle.emit_to("yierbubu", "desktop-input", &event);
+            });
             if let Some(window) = app.get_webview_window("keyboard") {
                 if let (Ok(Some(monitor)), Ok(size)) = (window.primary_monitor(), window.outer_size()) {
                     let area = monitor.work_area();
@@ -626,6 +674,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             quit,
+            set_mode_visible,
             load_config,
             save_config,
             list_custom_assets,

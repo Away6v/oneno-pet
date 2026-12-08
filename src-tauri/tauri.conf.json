@@ -107,6 +107,36 @@
         "resizable": false,
         "shadow": false,
         "visible": false
+      },
+      {
+        "label": "yierbubu",
+        "title": "一二布布",
+        "url": "yierbubu.html",
+        "width": 360,
+        "height": 300,
+        "transparent": true,
+        "decorations": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "resizable": false,
+        "shadow": false,
+        "visible": false,
+        "focus": false
+      },
+      {
+        "label": "yierbubu-menu",
+        "title": "一二布布菜单",
+        "url": "yierbubu-menu.html",
+        "width": 190,
+        "height": 210,
+        "transparent": true,
+        "decorations": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "resizable": false,
+        "shadow": false,
+        "visible": false,
+        "focus": false
       }
     ],
     "security": {

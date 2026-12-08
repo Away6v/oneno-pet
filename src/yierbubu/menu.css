@@ -1,0 +1,6 @@
+* { box-sizing: border-box; }
+:root { font: 14px/1.25 system-ui, "Microsoft YaHei", sans-serif; color: #462f2b; }
+body { margin: 0; padding: 5px; user-select: none; overflow: hidden; }
+[role="menu"] { padding: 4px; border: 1px solid #baa6ba; border-radius: 10px; background: #fffafbf7; box-shadow: 0 2px 5px #38243740; }
+button { display: block; width: 100%; height: 30px; border: 0; border-radius: 5px; padding: 0 11px; color: inherit; font: inherit; text-align: left; background: transparent; }
+button:hover, button:focus-visible { background: #e9d9ef; outline: none; }

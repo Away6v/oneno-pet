@@ -203,11 +203,18 @@ function createKeyboard(desk: THREE.Group, scene: THREE.Scene, layout: KeyboardL
   }
 
   return {
+    pickKey(ray: THREE.Raycaster) {
+      const hit = ray.intersectObject(side)[0];
+      return hit?.instanceId === undefined ? undefined : entries[hit.instanceId].key.code;
+    },
     handleKey(code: number, down: boolean, now: number, showLabel = true) {
       const key = byCode.get(code);
       if (!key) return;
       if (down) {
-        if (!key.down && showLabel) showPopup(key, now);
+        if (!key.down) {
+          if (showLabel) showPopup(key, now);
+          active.delete(key);
+        }
         key.until = now + 65;
       }
       // Pause 键在部分键盘上没有松开事件，始终使用短按动画。

@@ -1,3 +1,4 @@
+import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow, currentMonitor } from "@tauri-apps/api/window";
 import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { loadConfig, saveConfig } from "./core/config";
@@ -411,9 +412,7 @@ function closeMenu(): void {
 async function toggleKeyboard(): Promise<void> {
   const keyboard = await WebviewWindow.getByLabel("keyboard");
   if (!keyboard) return;
-  if (await keyboard.isVisible()) {
-    await keyboard.hide();
-  } else { await keyboard.show(); }
+  await invoke("set_mode_visible", { mode: "keyboard", visible: !(await keyboard.isVisible()) });
   closeMenu();
 }
 async function openSettings(): Promise<void> {

@@ -1,3 +1,4 @@
+import { invoke } from "@tauri-apps/api/core";
 import { emitTo } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
@@ -17,7 +18,9 @@ export async function setupKeyboardControls(): Promise<void> {
   const send = (kind: string, value: string | number | boolean) => emitTo("keyboard", "settings-change", { kind, value });
   const keyboard = () => WebviewWindow.getByLabel("keyboard");
   const output = (id: string, value: string) => { (document.getElementById(id) as HTMLOutputElement).value = value; };
+  let visibilityVersion = 0;
   const refresh = async () => {
+    const version = visibilityVersion;
     const id = localStorage.getItem("keyboard.keyboardLayout");
     select.value = layoutIds.find(value => value === id) ?? defaultLayout;
     top.checked = localStorage.getItem("keyboard.topmost") !== "false";
@@ -30,7 +33,8 @@ export async function setupKeyboardControls(): Promise<void> {
     output("keyboard-size-value", `${size.value}%`);
     output("keyboard-opacity-value", `${opacity.value}%`);
     const window = await keyboard();
-    visible.checked = window ? await window.isVisible() : false;
+    const isVisible = window ? await window.isVisible() : false;
+    if (version === visibilityVersion) visible.checked = isVisible;
   };
   select.onchange = () => { localStorage.setItem("keyboard.keyboardLayout", select.value); void send("layout", select.value); };
   top.onchange = () => { localStorage.setItem("keyboard.topmost", String(top.checked)); void send("top", top.checked); };
@@ -51,8 +55,7 @@ export async function setupKeyboardControls(): Promise<void> {
     try {
       const window = await keyboard();
       if (!window) { visible.checked = false; return; }
-      if (visible.checked) await window.show();
-      else await window.hide();
+      await invoke("set_mode_visible", { mode: "keyboard", visible: visible.checked });
     } catch { visible.checked = !visible.checked; }
     finally { visible.disabled = false; }
   };
@@ -61,7 +64,9 @@ export async function setupKeyboardControls(): Promise<void> {
   size.onchange = () => { void send("size-commit", Number(size.value)); };
   opacity.oninput = () => { localStorage.setItem("keyboard.petOpacity", opacity.value); output("keyboard-opacity-value", `${opacity.value}%`); void send("opacity", Number(opacity.value)); };
   window.addEventListener("keyboard-settings-refresh", () => { void refresh(); });
-  await getCurrentWindow().onFocusChanged(({ payload }) => { if (payload) void refresh(); });
+  const settingsWindow = getCurrentWindow();
+  await settingsWindow.listen<boolean>("keyboard-visibility-changed", ({ payload }) => { visibilityVersion++; visible.checked = payload; });
+  await settingsWindow.onFocusChanged(({ payload }) => { if (payload) void refresh(); });
   await refresh();
 }
 
@@ -76,7 +81,7 @@ export async function resetKeyboardControls(): Promise<void> {
     for (const [kind, value] of [["layout", defaultLayout], ["area", false], ["angle", 0], ["size", 100], ["size-commit", 100], ["opacity", 100]] as const) {
       await emitTo("keyboard", "settings-change", { kind, value });
     }
-    await target.hide();
+    await invoke("set_mode_visible", { mode: "keyboard", visible: false });
   }
   window.dispatchEvent(new Event("keyboard-settings-refresh"));
 }

@@ -1,6 +1,6 @@
 import './style.css';
 import * as THREE from 'three';
-import { emitTo, listen } from '@tauri-apps/api/event';
+import { emitTo } from '@tauri-apps/api/event';
 import { currentMonitor, getCurrentWindow, LogicalSize, PhysicalPosition } from '@tauri-apps/api/window';
 import { createDeskScene } from './desk';
 import { createDevices } from './devices';
@@ -12,8 +12,9 @@ type DesktopInput =
   | { kind: 'wheel'; delta: number };
 
 const app = document.querySelector<HTMLDivElement>('#app')!;
-app.innerHTML = '<canvas></canvas><div id="area-border" aria-hidden="true"></div>';
-const canvas = app.querySelector('canvas')!;
+app.innerHTML = '<div class="desk-visual"><canvas id="devices"></canvas></div><div id="area-border" aria-hidden="true"></div>';
+const visual = app.querySelector<HTMLDivElement>('.desk-visual')!;
+const canvas = app.querySelector<HTMLCanvasElement>('#devices')!;
 const areaBorder = app.querySelector<HTMLDivElement>('#area-border')!;
 areaBorder.hidden = localStorage.getItem('keyboard.showArea') !== 'true';
 const win = getCurrentWindow();
@@ -48,9 +49,40 @@ async function openSettings() {
   await emitTo('settings', 'keyboard-open-settings');
 }
 app.addEventListener('contextmenu', event => { event.preventDefault(); void openSettings(); });
+const ray = new THREE.Raycaster();
+let pendingKey: { code: number; pointer: number; x: number; y: number } | undefined;
 canvas.addEventListener('pointerdown', event => {
-  if (event.button === 0) void win.startDragging();
+  if (event.button !== 0) return;
+  const rect = canvas.getBoundingClientRect();
+  ray.setFromCamera(new THREE.Vector2(
+    2 * (event.clientX - rect.left) / rect.width - 1,
+    1 - 2 * (event.clientY - rect.top) / rect.height,
+  ), stage.camera);
+  const code = stage.keyboard.pickKey(ray);
+  if (code !== undefined) {
+    pendingKey = { code, pointer: event.pointerId, x: event.clientX, y: event.clientY };
+    canvas.setPointerCapture(event.pointerId);
+    return;
+  }
+  void win.startDragging();
 });
+canvas.addEventListener('pointermove', event => {
+  if (!pendingKey || pendingKey.pointer !== event.pointerId) return;
+  if (Math.hypot(event.clientX - pendingKey.x, event.clientY - pendingKey.y) <= 4) return;
+  pendingKey = undefined;
+  canvas.releasePointerCapture(event.pointerId);
+  void win.startDragging();
+});
+canvas.addEventListener('pointerup', event => {
+  if (!pendingKey || pendingKey.pointer !== event.pointerId || event.button !== 0) return;
+  const { code } = pendingKey;
+  pendingKey = undefined;
+  if (heldKeys.has(code)) return;
+  const now = performance.now();
+  stage.keyboard.handleKey(code, true, now);
+  stage.keyboard.handleKey(code, false, now);
+});
+canvas.addEventListener('lostpointercapture', () => { pendingKey = undefined; });
 
 const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
 renderer.setClearColor(0x000000, 0);
@@ -92,7 +124,7 @@ function disposeStage(scene: THREE.Scene) {
 
 let stage = createStage(initialLayout);
 const heldKeys = new Set<number>();
-void listen<{ kind: string; value?: string | number | boolean }>('settings-change', ({ payload }) => {
+void win.listen<{ kind: string; value?: string | number | boolean }>('settings-change', ({ payload }) => {
   switch (payload.kind) {
     case 'layout': {
       const id = layoutIds.find(value => value === payload.value);
@@ -139,12 +171,12 @@ window.addEventListener('resize', resize);
 resize();
 void win.setAlwaysOnTop(localStorage.getItem('keyboard.topmost') !== 'false');
 function updateOpacity() {
-  canvas.style.opacity = String(petOpacity / 100);
+  visual.style.opacity = String(petOpacity / 100);
 }
 updateOpacity();
-if (petSize !== 100) resizeQueue = resizeQueue.then(() => resizePet(petSize));
+resizeQueue = resizeQueue.then(() => resizePet(petSize));
 
-void listen<DesktopInput>('desktop-input', ({ payload }) => {
+void win.listen<DesktopInput>('desktop-input', ({ payload }) => {
   const now = performance.now();
   switch (payload.kind) {
     case 'key':
@@ -152,9 +184,15 @@ void listen<DesktopInput>('desktop-input', ({ payload }) => {
       else heldKeys.delete(payload.code);
       stage.keyboard.handleKey(payload.code, payload.down, now);
       break;
-    case 'button': stage.mouse.button(payload.code, payload.down, now); break;
-    case 'move': stage.mouse.move(payload.x, payload.y); break;
-    case 'wheel': stage.mouse.scroll(payload.delta, now); break;
+    case 'button':
+      stage.mouse.button(payload.code, payload.down, now);
+      break;
+    case 'move':
+      stage.mouse.move(payload.x, payload.y);
+      break;
+    case 'wheel':
+      stage.mouse.scroll(payload.delta, now);
+      break;
   }
 });
 
