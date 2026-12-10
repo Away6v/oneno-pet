@@ -1,11 +1,10 @@
-import { emit, listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { emit, emitTo, listen, type UnlistenFn } from "@tauri-apps/api/event";
 import {
   EVENTS,
   type AppConfig,
   type CharacterKey,
   type CountdownState,
-  type FanSide,
-  type MenuPreparePayload,
+  type MenuOpenPayload,
   type SpeakPayload,
   type SpeakRenderPayload,
 } from "../types";
@@ -92,15 +91,6 @@ export function onCountdownQuery(cb: () => void): Promise<UnlistenFn> {
   return listen(EVENTS.countdownQuery, () => cb());
 }
 
-// ── 放射菜单 ──
-// 弹出前先定朝向：主窗口在 show 之前把本次扇形朝向告知菜单窗口，
-// 让菜单在窗口显示前就按最终朝向建好扇面并归零 —— 显示后不再重排，从根上消除「闪一下再重显」。
-export function emitMenuPrepare(side: FanSide): Promise<void> {
-  return emit(EVENTS.menuPrepare, { side } satisfies MenuPreparePayload);
-}
-
-export function onMenuPrepare(cb: (side: FanSide) => void): Promise<UnlistenFn> {
-  return listen<MenuPreparePayload>(EVENTS.menuPrepare, (e) =>
-    cb(e.payload.side),
-  );
+export function emitMenuOpen(mode: MenuOpenPayload["mode"], x: number, y: number): Promise<void> {
+  return emitTo("menu", EVENTS.menuOpen, { mode, x, y } satisfies MenuOpenPayload);
 }

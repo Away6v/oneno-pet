@@ -6,7 +6,6 @@ import {
 } from "@tauri-apps/api/window";
 import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 import {
-  LogicalPosition,
   LogicalSize,
   PhysicalPosition,
 } from "@tauri-apps/api/dpi";
@@ -14,11 +13,12 @@ import { PetRenderer } from "./pet/PetRenderer";
 import { AnimationScheduler } from "./pet/AnimationScheduler";
 import { DragController } from "./pet/DragController";
 import { loadConfig, saveConfig } from "./core/config";
+import { watchPetDesktopOptions } from "./core/desktopOptions";
 import {
   emitSpeakHide,
   emitSpeakRender,
   emitCountdownState,
-  emitMenuPrepare,
+  emitMenuOpen,
   onSpeak,
   onSpeakClosed,
   onConfigChanged,
@@ -33,7 +33,7 @@ import {
 } from "./core/reminders";
 import { autoCheckDue, markAutoChecked, probeUpdate } from "./core/updater";
 import { DEFAULT_CHATTER_PHRASES } from "./types";
-import type { AppConfig, FanSide, SpeakPayload } from "./types";
+import type { AppConfig, SpeakPayload } from "./types";
 
 const win = getCurrentWindow();
 
@@ -51,12 +51,6 @@ let countdownAtTime = "18:00";
 // 面板跟随桌宠用的 rAF 句柄（0 = 无挂起）
 let followRaf = 0;
 
-// 菜单窗口尺寸（与 tauri.conf.json 保持一致）：放射菜单画布，中心头像正对光标
-const MENU_W = 480;
-const MENU_H = 480;
-// 扇形朝左时弧带向左侧伸展的大致宽度（二级外半径 100 + 悬浮标签 ≈ 130）：
-// 头像圆心到屏幕左缘的距离小于它，扇形就会被裁掉，此时翻向右（与 menu.ts 的几何参数对应）
-const FAN_REACH = 130;
 // 窗口比素材略大，给描边 / 反应动作留出余量
 const WINDOW_PADDING = 12;
 // 下班倒计时面板的「声明」尺寸（与 tauri.conf.json 的 countdown 窗口逻辑尺寸一致）。
@@ -107,7 +101,6 @@ async function main(): Promise<void> {
   });
   await scheduler.start();
   interactionHandler = (source) => scheduler.playInteraction(source);
-  await applyDesktopOptions(config);
 
   const safeSave = async (): Promise<void> => {
     try {
@@ -141,7 +134,7 @@ async function main(): Promise<void> {
       void settlePosition();
     },
   });
-  dragController.setEnabled(!config.desktop.locked);
+  await watchPetDesktopOptions(locked => dragController.setEnabled(!locked));
 
   // 恢复上次位置（越界则回到屏幕中央）
   await restorePosition(config);
@@ -149,7 +142,7 @@ async function main(): Promise<void> {
   // 右键：在光标处弹出自定义菜单
   root.addEventListener("contextmenu", (e) => {
     e.preventDefault();
-    void showMenuAt(e.screenX, e.screenY);
+    void emitMenuOpen("main", e.clientX, e.clientY);
   });
 
   // 位置持久化（防抖，避免拖动过程中频繁写盘）
@@ -187,8 +180,6 @@ async function main(): Promise<void> {
     const modeChanged = next.appMode !== config.appMode;
     config = { ...config, ...next };
     setHiddenBuiltins(config.hiddenBuiltins);
-    await applyDesktopOptions(config);
-    dragController.setEnabled(!config.desktop.locked);
     scheduler.setConfig({
       idleIntervalMs: config.idleIntervalMs,
       mode: config.behaviorMode,
@@ -257,16 +248,6 @@ async function applyWindowSize(size: number): Promise<void> {
   await win.setSize(new LogicalSize(edge, edge));
 }
 
-/** 应用锁定与点击穿透；这两个选项由主窗口统一控制，避免附属窗口状态不一致。 */
-async function applyDesktopOptions(config: AppConfig): Promise<void> {
-  try {
-    await win.setIgnoreCursorEvents(config.desktop.clickThrough);
-  } catch (error) {
-    console.error("设置点击穿透失败:", error);
-  }
-  document.body.classList.toggle("is-locked", config.desktop.locked);
-}
-
 // 应用桌宠不透明度：作用于容器（图片自身的 opacity 用于交叉淡入，勿覆盖）
 function applyOpacity(root: HTMLElement, opacity: number): void {
   root.style.opacity = String(opacity);
@@ -330,38 +311,6 @@ async function clampToWorkArea(): Promise<{ x: number; y: number } | null> {
     console.error("clampToWorkArea 失败:", e);
     return null;
   }
-}
-
-async function showMenuAt(screenX: number, screenY: number): Promise<void> {
-  const menu = await WebviewWindow.getByLabel("menu");
-  if (!menu) return;
-  // 头像（窗口中心）对准光标：横向让“空的一侧”自然出屏，扇形朝向由菜单窗口按屏缘自行翻转；
-  // 纵向夹住头像，保证扇形弧带不被屏幕上下缘裁掉。
-  const V_MARGIN = 100; // 内容相对中心的纵向半高（扇形弧带）
-  const availH = window.screen.availHeight;
-  const avatarY = Math.min(
-    Math.max(screenY, V_MARGIN),
-    Math.max(V_MARGIN, availH - V_MARGIN),
-  );
-  const x = Math.round(screenX - MENU_W / 2);
-  const y = Math.round(avatarY - MENU_H / 2);
-
-  // 扇形朝向在 show 之前定好：窗口中心即头像圆心（正对光标），故按光标横坐标判断即可。
-  // 朝左时弧带向左侧伸展约 FAN_REACH，据此判断是否已贴到所在显示器左缘（贴边则翻向右）。
-  // 先告知菜单窗口，让它在窗口显示前就按最终朝向重建扇面并归零 —— 显示后不再重排。
-  const scale = window.devicePixelRatio || 1;
-  const mon = await monitorContaining(
-    Math.round(screenX * scale),
-    Math.round(avatarY * scale),
-  );
-  const monLeft = mon ? mon.position.x : 0;
-  const side: FanSide =
-    (screenX - FAN_REACH) * scale < monLeft ? "right" : "left";
-  await emitMenuPrepare(side);
-
-  await menu.setPosition(new LogicalPosition(x, y));
-  await menu.show();
-  await menu.setFocus();
 }
 
 // 屏蔽系统右键菜单 / 文本选择 / 图片拖拽等默认行为

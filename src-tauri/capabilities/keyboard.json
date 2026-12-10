@@ -3,14 +3,11 @@
   "description": "键鼠窗口与配置窗口权限",
   "windows": [
     "keyboard",
-    "yierbubu",
-    "yierbubu-menu"
+    "yierbubu"
   ],
   "permissions": [
     "core:default",
     "core:window:allow-start-dragging",
-    "core:window:allow-set-always-on-top",
-    "core:window:allow-set-ignore-cursor-events",
     "core:window:allow-set-size",
     "core:window:allow-set-position",
     "core:window:allow-show",

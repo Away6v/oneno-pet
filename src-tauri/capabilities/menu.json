@@ -1,14 +1,13 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "menu-capability",
-  "description": "右键菜单窗口：读取自身位置与所在显示器以决定扇形朝向、隐藏自身，并唤起设置窗口。",
+  "description": "三种模式共用的右键菜单窗口：定位、显示、聚焦和关闭菜单。",
   "windows": ["menu"],
   "permissions": [
     "core:default",
     "core:window:allow-set-position",
     "core:window:allow-show",
     "core:window:allow-hide",
-    "core:window:allow-set-focus",
-    "core:window:allow-unminimize"
+    "core:window:allow-set-focus"
   ]
 }

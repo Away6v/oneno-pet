@@ -31,94 +31,42 @@
       </header>
 
       <div class="body">
-        <!-- 左侧导航 -->
-        <aside class="sidebar">
-          <nav class="nav" id="nav">
-            <div class="nav-group">
-              <span class="nav-group-title">桌宠</span>
-              <button class="nav-item is-active" data-panel="overview" type="button">
-                <span class="nav-icon"><svg viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5M5 9.5V21h14V9.5" /></svg></span>
-                <span class="nav-title">总览</span>
-              </button>
-              <button class="nav-item" data-panel="pet" type="button">
-                <span class="nav-icon"><svg viewBox="0 0 24 24"><path d="M4 8h16M4 16h16" /><circle cx="9" cy="8" r="2.3" /><circle cx="15" cy="16" r="2.3" /></svg></span>
-                <span class="nav-title">宠物设置</span>
-              </button>
-              <button class="nav-item" data-panel="keyboard" type="button">
-                <span class="nav-icon"><svg viewBox="0 0 24 24"><rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6 10h.01M9 10h.01M12 10h.01M15 10h.01M18 10h.01M6 13h.01M9 13h.01M12 13h.01M15 13h.01M18 13h.01M8 16h8"/></svg></span>
-                <span class="nav-title">键鼠</span>
-              </button>
-              <button class="nav-item" data-panel="yierbubu" type="button">
-                <span class="nav-icon"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="7" cy="5" r="2"/><circle cx="17" cy="5" r="2"/><path d="M9 12h.01M15 12h.01M10 15q2 2 4 0"/></svg></span>
-                <span class="nav-title">一二布布</span>
-              </button>
-              <button class="nav-item" data-panel="library" type="button">
-                <span class="nav-icon"><svg viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5" /><circle cx="9" cy="10" r="1.6" /><path d="M20 16.5 15 11.5 6.5 20" /></svg></span>
-                <span class="nav-title">素材库</span>
-              </button>
-            </div>
-            <div class="nav-group">
-              <span class="nav-group-title">设置</span>
-              <button class="nav-item" data-panel="remind" type="button">
-                <span class="nav-icon"><svg viewBox="0 0 24 24"><path d="M12 4.4a5.4 5.4 0 0 0-5.4 5.4c0 3.5-1.3 5-1.3 5h13.4s-1.3-1.5-1.3-5A5.4 5.4 0 0 0 12 4.4Z" /><path d="M10.4 17.8a1.8 1.8 0 0 0 3.2 0" /></svg></span>
-                <span class="nav-title">提醒</span>
-              </button>
-              <button class="nav-item" data-panel="software" type="button">
-                <span class="nav-icon"><svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="12" rx="2" /><path d="M3.5 9h17M9 20.5h6" /></svg></span>
-                <span class="nav-title">常规</span>
-              </button>
-            </div>
-            <div class="nav-group nav-group--bottom">
-              <button class="nav-item" data-panel="about" type="button">
-                <span class="nav-icon"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" /><path d="M12 11v5" /><circle cx="12" cy="8" r="1" fill="currentColor" stroke="none" /></svg></span>
-                <span class="nav-title">关于</span>
-              </button>
-            </div>
-          </nav>
-      </aside>
+        <!-- 三种模式保持同级，通用设置固定在侧栏底部。 -->
+        <aside class="sidebar"><nav class="nav" id="nav" aria-label="设置导航">
+          <div class="nav-group"><span class="nav-group-title">模式</span>
+            <button class="nav-item is-active" data-panel="pet" type="button" aria-current="page">
+              <span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.3 8.5a3 3 0 1 1 4-4.1 9.6 9.6 0 0 1 5.4 0 3 3 0 1 1 4 4.1c1 1.2 1.5 2.8 1.5 4.5 0 4.5-3.4 7.5-8.2 7.5S3.8 17.5 3.8 13c0-1.7.5-3.3 1.5-4.5Z"/><g fill="currentColor" stroke="none"><circle cx="8.7" cy="11.6" r="1"/><circle cx="15.3" cy="11.6" r="1"/><ellipse cx="12" cy="14.4" rx="1.5" ry="1.1"/></g><path d="M12 15.5v1.3m-2.1.1q2.1 1.6 4.2 0"/></svg></span>
+              <span class="nav-title">动画桌宠</span><span class="mode-status" aria-hidden="true">显示中</span>
+            </button>
+            <button class="nav-item" data-panel="keyboard" type="button"><span class="nav-icon"><svg viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="13" rx="3"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M6 14h.01M10 14h.01M14 14h.01M18 14h.01M8 17h8"/></svg></span><span class="nav-title">键鼠显示</span><span class="mode-status" aria-hidden="true">显示中</span></button>
+            <button class="nav-item" data-panel="yierbubu" type="button">
+              <span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.7 6.8a2.5 2.5 0 0 1 3.6-3 8 8 0 0 1 3.4 0 2.5 2.5 0 0 1 3.6 3c.7 1 1.1 2.2 1.1 3.5 0 3.3-2.5 5.6-6 5.6"/><path d="M3 11.6a2.5 2.5 0 0 1 3.6-3 8 8 0 0 1 3.4 0 2.5 2.5 0 0 1 3.6 3c.7 1 1.1 2.2 1.1 3.5 0 3.3-2.5 5.6-6.4 5.6s-6.4-2.3-6.4-5.6c0-1.3.4-2.5 1.1-3.5Z"/><g fill="currentColor" stroke="none"><circle cx="5.8" cy="14.1" r=".85"/><circle cx="10.8" cy="14.1" r=".85"/><ellipse cx="8.3" cy="16.6" rx="1.2" ry=".9"/><circle cx="18.8" cy="9.2" r=".85"/></g></svg></span>
+              <span class="nav-title">互动桌宠</span><span class="mode-status" aria-hidden="true">显示中</span>
+            </button>
+          </div>
+          <div class="nav-group nav-group--bottom">
+            <button class="nav-item" data-panel="software" type="button"><span class="nav-icon"><svg viewBox="0 0 24 24"><path d="M4 8h16M4 16h16"/><circle cx="9" cy="8" r="2.5"/><circle cx="15" cy="16" r="2.5"/></svg></span><span class="nav-title">常规</span></button>
+            <button class="nav-item" data-panel="about" type="button"><span class="nav-icon"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7h.01"/></svg></span><span class="nav-title">关于</span></button>
+          </div>
+        </nav></aside>
+        <main class="content"><div class="panels">
+          <section class="panel is-active" data-panel="pet">
+            <header class="panel-head"><h1 class="panel-title">动画桌宠</h1><label class="mode-visibility"><span>显示</span><span class="switch"><input id="pet-visible" data-mode-visible="main" type="checkbox" aria-label="显示动画桌宠"/><span class="switch-track"></span></span></label></header>
+            <div class="page-tabs" role="tablist" aria-label="动画桌宠设置"><button id="pet-tab-appearance" class="page-tab is-active" data-pet-tab="appearance" type="button" role="tab" aria-controls="pet-panel-appearance" aria-selected="true" tabindex="0">外观</button>
+<button id="pet-tab-behavior" class="page-tab" data-pet-tab="behavior" type="button" role="tab" aria-controls="pet-panel-behavior" aria-selected="false" tabindex="-1">行为</button>
+<button id="pet-tab-library" class="page-tab" data-pet-tab="library" type="button" role="tab" aria-controls="pet-panel-library" aria-selected="false" tabindex="-1">素材</button>
+<button id="pet-tab-remind" class="page-tab" data-pet-tab="remind" type="button" role="tab" aria-controls="pet-panel-remind" aria-selected="false" tabindex="-1">提醒</button></div>
+            <div class="pet-panel" id="pet-panel-appearance" role="tabpanel" aria-labelledby="pet-tab-appearance">            <section class="card">
 
-      <!-- 右侧内容 -->
-      <main class="content">
-        <div class="panels">
-          <!-- 总览 -->
-          <section class="panel is-active" data-panel="overview">
-            <header class="panel-head">
-              <h1 class="panel-title">总览</h1>
-            </header>
-            <section class="card overview-card">
-              <div class="overview-avatar"><img id="ov-avatar" alt="" draggable="false" /></div>
-              <div class="overview-info">
-                <div class="overview-meta">
-                  <span class="overview-name" id="ov-name">一二</span>
-                  <span class="overview-badge" id="ov-desc">one two妹</span>
-                </div>
-                <p class="overview-slogan" id="ov-slogan">人生不如意，十有八九，常想一二</p>
-                <div class="overview-rows">
-                  <div class="overview-row"><span class="overview-key">素材数量</span><span class="overview-val" id="ov-assets">—</span></div>
-                  <div class="overview-row"><span class="overview-key">动作模式</span><span class="overview-val" id="ov-mode">—</span></div>
-                  <div class="overview-row"><span class="overview-key">桌宠大小</span><span class="overview-val" id="ov-size">—</span></div>
-                  <div class="overview-row"><span class="overview-key">透明度</span><span class="overview-val" id="ov-opacity">—</span></div>
-                </div>
-              </div>
-            </section>
-          </section>
-
-          <!-- 宠物设置 -->
-          <section class="panel" data-panel="pet">
-            <header class="panel-head">
-              <h1 class="panel-title">宠物设置</h1>
-            </header>
-            <section class="card">
-              <h2 class="card-title">外观</h2>
               <div class="opt-row">
-                <span class="opt-label">人物切换</span>
+                <span class="opt-label">角色</span>
                 <div class="role-row">
                   <label class="role-opt"><input type="radio" name="active-char" value="yier" /><span class="role-name">一二</span></label>
                   <label class="role-opt"><input type="radio" name="active-char" value="bubu" /><span class="role-name">布布</span></label>
                 </div>
               </div>
               <div class="opt-row opt-row--avatar">
-                <span class="opt-label">头像设置</span>
+                <span class="opt-label">头像</span>
                 <div id="avatar-picker" class="asset-preview">
                   <button id="btn-open-avatar-picker" class="asset-preview-trigger" type="button" aria-label="选择头像">
                     <img id="avatar-preview-img" alt="当前头像" draggable="false" />
@@ -135,9 +83,9 @@
                 <input id="opt-opacity" type="range" min="30" max="100" step="5" />
                 <span id="opt-opacity-val" class="opt-val">100%</span>
               </label>
-            </section>
-            <section class="card">
-              <h2 class="card-title">行为</h2>
+            </section></div>
+            <div class="pet-panel" id="pet-panel-behavior" role="tabpanel" aria-labelledby="pet-tab-behavior" hidden>            <section class="card">
+
               <div class="opt-row">
                 <span class="opt-label">动作模式</span>
                 <div class="seg" id="behavior-mode" role="radiogroup" aria-label="动作模式">
@@ -165,79 +113,23 @@
                   </div>
                 </div>
               </div>
-              <label class="opt-row">
-                <span class="opt-label">锁定</span>
-                <span class="switch"><input id="opt-locked" type="checkbox" /><span class="switch-track"></span></span>
-              </label>
-              <label class="opt-row">
-                <span class="opt-label">穿透</span>
-                <span class="switch"><input id="opt-click-through" type="checkbox" /><span class="switch-track"></span></span>
-              </label>
             </section>
             <section class="card">
               <h2 class="card-title">右键菜单</h2>
               <label class="opt-row"><span class="opt-label">勿扰</span><span class="switch"><input id="menu-item-quiet" data-menu-item="quiet" type="checkbox" /><span class="switch-track"></span></span></label>
               <label class="opt-row"><span class="opt-label">下班倒计时</span><span class="switch"><input id="menu-item-countdown" data-menu-item="countdown" type="checkbox" /><span class="switch-track"></span></span></label>
-              <div class="opt-row"><span class="opt-label">设置</span><span class="opt-val">始终显示</span></div>
-            </section>
-          </section>
-
-          <!-- 键鼠 -->
-          <section class="panel" data-panel="keyboard">
-            <header class="panel-head"><h1 class="panel-title">键鼠</h1></header>
-            <section class="card">
-              <h2 class="card-title">键盘</h2>
-              <label class="opt-row"><span class="opt-label">键盘布局</span><select id="keyboard-layout" aria-label="键盘布局"></select></label>
-            </section>
-            <section class="card">
-              <h2 class="card-title">显示</h2>
-              <label class="opt-row"><span class="opt-label">键鼠显示</span><span class="switch"><input id="keyboard-visible" type="checkbox"/><span class="switch-track"></span></span></label>
-              <label class="opt-row"><span class="opt-label">始终置顶</span><span class="switch"><input id="keyboard-top" type="checkbox"/><span class="switch-track"></span></span></label>
-              <label class="opt-row"><span class="opt-label">区域显示</span><span class="switch"><input id="keyboard-area" type="checkbox"/><span class="switch-track"></span></span></label>
-              <label class="opt-row"><span class="opt-label">鼠标穿透</span><span class="switch"><input id="keyboard-through" type="checkbox"/><span class="switch-track"></span></span></label>
-            </section>
-            <section class="card">
-              <label class="opt-row"><span class="opt-label">水平角度</span><input id="keyboard-angle" type="range" min="-15" max="15" step="1"/><output id="keyboard-angle-value" class="opt-val"></output></label>
-              <label class="opt-row"><span class="opt-label">尺寸缩放</span><input id="keyboard-size" type="range" min="20" max="150" step="1"/><output id="keyboard-size-value" class="opt-val"></output></label>
-              <label class="opt-row"><span class="opt-label">透明度</span><input id="keyboard-opacity" type="range" min="20" max="100" step="1"/><output id="keyboard-opacity-value" class="opt-val"></output></label>
-            </section>
-          </section>
-
-          <!-- 素材库 -->
-          <section class="panel" data-panel="yierbubu">
-            <header class="panel-head"><h1 class="panel-title">一二布布</h1></header>
-            <section class="card">
-              <label class="opt-row"><span class="opt-label">显示</span><span class="switch"><input id="yb-visible" type="checkbox"/><span class="switch-track"></span></span></label>
-              <label class="opt-row"><span class="opt-label">角色</span><select id="yb-character"><option value="一二">一二</option><option value="布布">布布</option></select></label>
-              <label class="opt-row"><span class="opt-label">键鼠响应</span><span class="switch"><input id="yb-input" type="checkbox"/><span class="switch-track"></span></span></label>
-              <label class="opt-row"><span class="opt-label">按键投影</span><span class="switch"><input id="yb-projection" type="checkbox"/><span class="switch-track"></span></span></label>
-              <label class="opt-row"><span class="opt-label">键鼠方向</span><select id="yb-direction"><option value="normal">正向</option><option value="reverse">反向</option></select></label>
-              <label class="opt-row"><span class="opt-label">始终置顶</span><span class="switch"><input id="yb-top" type="checkbox"/><span class="switch-track"></span></span></label>
-              <label class="opt-row"><span class="opt-label">鼠标穿透</span><span class="switch"><input id="yb-through" type="checkbox"/><span class="switch-track"></span></span></label>
-            </section>
-            <section class="card">
-              <label class="opt-row"><span class="opt-label">尺寸缩放</span><input id="yb-size" type="range" min="25" max="150" step="1"/><output id="yb-size-value" class="opt-val"></output></label>
-              <label class="opt-row"><span class="opt-label">透明度</span><input id="yb-opacity" type="range" min="20" max="100" step="1"/><output id="yb-opacity-value" class="opt-val"></output></label>
-            </section>
-          </section>
-
-          <section class="panel" data-panel="library">
-            <header class="panel-head">
-              <h1 class="panel-title">素材库</h1>
-            </header>
-            <section class="card">
+            </section></div>
+            <div class="pet-panel" id="pet-panel-library" role="tabpanel" aria-labelledby="pet-tab-library" hidden>            <section class="card">
               <div class="asset-toolbar">
                 <div class="field">
-                  <span class="field-label">选择人物</span>
                   <div class="role-row" id="asset-char" role="radiogroup" aria-label="选择人物">
                     <label class="role-opt"><input type="radio" name="asset-char" value="yier" /><span class="role-name">一二</span></label>
                     <label class="role-opt"><input type="radio" name="asset-char" value="bubu" /><span class="role-name">布布</span></label>
                   </div>
                 </div>
                 <div class="field">
-                  <span class="field-label">素材类型</span>
                   <div class="asset-type-row">
-                    <div class="seg" id="asset-filter">
+                    <div class="seg" id="asset-filter" role="group" aria-label="素材类型">
                       <button class="seg-btn is-active" data-cat="all" type="button">全部</button>
                       <button class="seg-btn" data-cat="idle" type="button">待机</button>
                       <button class="seg-btn" data-cat="drag" type="button">拖拽</button>
@@ -249,7 +141,7 @@
                   </div>
                 </div>
               </div>
-              <p id="asset-hint" class="asset-hint">支持 jpg / png / webp / gif / svg，仅保存在本机；上传会归入当前所选类型（“全部”时默认「待机」）。</p>
+              <p id="asset-hint" class="asset-hint"></p>
               <div id="asset-managebar" class="asset-managebar">
                 <button id="btn-select-all" class="btn btn-ghost" type="button">全选</button>
                 <span id="asset-selcount" class="asset-selcount">已选 0 项</span>
@@ -257,45 +149,8 @@
               </div>
               <div id="asset-grid" class="asset-grid"></div>
             </section>
-          </section>
-
-          <!-- 常规 -->
-          <section class="panel" data-panel="software">
-            <header class="panel-head">
-              <h1 class="panel-title">常规</h1>
-            </header>
-            <section class="card">
-              <h2 class="card-title">启动</h2>
-              <div class="opt-row">
-                <span class="opt-label">开机自动运行</span>
-                <label class="switch"><input id="opt-autostart" type="checkbox" /><span class="switch-track"></span></label>
-              </div>
-              <div class="opt-row">
-                <span class="opt-label">界面主题</span>
-                <div class="seg" id="theme-mode" role="radiogroup" aria-label="界面主题">
-                  <button class="seg-btn" data-theme="system" type="button">跟随系统</button>
-                  <button class="seg-btn" data-theme="light" type="button">浅色</button>
-                  <button class="seg-btn" data-theme="dark" type="button">深色</button>
-                </div>
-              </div>
-            </section>
-            <section class="card">
-              <h2 class="card-title">开发者工具</h2>
-              <div class="opt-row">
-                <span class="opt-label">允许 F12 打开</span>
-                <label class="switch"><input id="opt-allow-devtools" type="checkbox" /><span class="switch-track"></span></label>
-              </div>
-            </section>
-          </section>
-
-          <!-- 提醒 -->
-          <section class="panel" data-panel="remind">
-            <header class="panel-head">
-              <h1 class="panel-title">提醒</h1>
-            </header>
-
-            <!-- 闲置碎碎念 -->
-            <section class="card">
+</div>
+            <div class="pet-panel" id="pet-panel-remind" role="tabpanel" aria-labelledby="pet-tab-remind" hidden>            <section class="card">
               <h2 class="card-title">碎碎念</h2>
               <div class="opt-row">
                 <span class="opt-label">启用碎碎念</span>
@@ -304,7 +159,6 @@
               <div class="opt-row opt-row--stack" id="rm-chatter-row-phrases">
                 <span class="opt-label">台词</span>
                 <textarea id="rm-chatter-phrases" class="rm-phrases" rows="6" spellcheck="false" placeholder="一行一句；留空则用默认台词"></textarea>
-                <p class="rm-phrases-hint">一行一句，空闲时随机弹出一句（不与上一句重复）；留空则恢复默认台词。</p>
               </div>
             </section>
 
@@ -397,6 +251,71 @@
                 <input id="rm-offwork-text" class="rm-text" type="text" maxlength="80" placeholder="留空则用默认文案" />
               </div>
             </section>
+</div>
+          </section>
+          <section class="panel" data-panel="keyboard">
+            <header class="panel-head"><h1 class="panel-title">键鼠显示</h1><label class="mode-visibility"><span>显示</span><span class="switch"><input id="keyboard-visible" data-mode-visible="keyboard" type="checkbox" aria-label="开启键鼠显示"/><span class="switch-track"></span></span></label></header>
+            <section class="card">
+              <label class="opt-row"><span class="opt-label">键盘布局</span><select id="keyboard-layout" aria-label="键盘布局"></select></label>
+              <label class="opt-row"><span class="opt-label">键鼠响应</span><span class="switch"><input id="keyboard-input" type="checkbox"/><span class="switch-track"></span></span></label>
+              <label class="opt-row"><span class="opt-label">按键投影</span><span class="switch"><input id="keyboard-projection" type="checkbox"/><span class="switch-track"></span></span></label>
+              <label class="opt-row"><span class="opt-label">键鼠方向</span><select id="keyboard-direction"><option value="normal">正向</option><option value="reverse">反向</option></select></label>
+            </section>
+            <section class="card">
+              <label class="opt-row"><span class="opt-label">水平角度</span><input id="keyboard-angle" type="range" min="-15" max="15" step="1"/><output id="keyboard-angle-value" class="opt-val"></output></label>
+              <label class="opt-row"><span class="opt-label">尺寸缩放</span><input id="keyboard-size" type="range" min="20" max="150" step="1"/><output id="keyboard-size-value" class="opt-val"></output></label>
+              <label class="opt-row"><span class="opt-label">透明度</span><input id="keyboard-opacity" type="range" min="20" max="100" step="1"/><output id="keyboard-opacity-value" class="opt-val"></output></label>
+            </section>
+          </section>
+          <section class="panel" data-panel="yierbubu">
+            <header class="panel-head"><h1 class="panel-title">互动桌宠</h1><label class="mode-visibility"><span>显示</span><span class="switch"><input id="yb-visible" data-mode-visible="yierbubu" type="checkbox" aria-label="显示互动桌宠"/><span class="switch-track"></span></span></label></header>
+            <section class="card">
+              <label class="opt-row"><span class="opt-label">角色</span><select id="yb-character"><option value="一二">一二</option><option value="布布">布布</option></select></label>
+              <label class="opt-row"><span class="opt-label">尺寸缩放</span><input id="yb-size" type="range" min="25" max="150" step="1"/><output id="yb-size-value" class="opt-val"></output></label>
+              <label class="opt-row"><span class="opt-label">透明度</span><input id="yb-opacity" type="range" min="20" max="100" step="1"/><output id="yb-opacity-value" class="opt-val"></output></label>
+            </section>
+            <section class="card">
+              <label class="opt-row"><span class="opt-label">键盘布局</span><select id="yb-keyboard-layout" aria-label="键盘布局"></select></label>
+              <label class="opt-row"><span class="opt-label">键鼠响应</span><span class="switch"><input id="yb-input" type="checkbox"/><span class="switch-track"></span></span></label>
+              <label class="opt-row"><span class="opt-label">按键投影</span><span class="switch"><input id="yb-projection" type="checkbox"/><span class="switch-track"></span></span></label>
+              <label class="opt-row"><span class="opt-label">键鼠方向</span><select id="yb-direction"><option value="normal">正向</option><option value="reverse">反向</option></select></label>
+            </section>
+          </section>
+          <!-- 常规 -->
+          <section class="panel" data-panel="software">
+            <header class="panel-head">
+              <h1 class="panel-title">常规</h1>
+            </header>
+            <section class="card">
+              <label class="opt-row"><span class="opt-label">锁定位置</span><span class="switch"><input id="opt-locked" type="checkbox"/><span class="switch-track"></span></span></label>
+              <label class="opt-row"><span class="opt-label">鼠标穿透</span><span class="switch"><input id="opt-click-through" type="checkbox"/><span class="switch-track"></span></span></label>
+              <label class="opt-row"><span class="opt-label">始终置顶</span><span class="switch"><input id="opt-always-on-top" type="checkbox"/><span class="switch-track"></span></span></label>
+              <label class="opt-row"><span class="opt-label">区域显示</span><span class="switch"><input id="opt-show-area" type="checkbox"/><span class="switch-track"></span></span></label>
+            </section>
+            <section class="card">
+              <div class="opt-row">
+                <span class="opt-label">开机自动运行</span>
+                <label class="switch"><input id="opt-autostart" type="checkbox" /><span class="switch-track"></span></label>
+              </div>
+              <div class="opt-row">
+                <span class="opt-label">界面主题</span>
+                <div class="seg" id="theme-mode" role="radiogroup" aria-label="界面主题">
+                  <button class="seg-btn" data-theme="system" type="button">跟随系统</button>
+                  <button class="seg-btn" data-theme="light" type="button">浅色</button>
+                  <button class="seg-btn" data-theme="dark" type="button">深色</button>
+                </div>
+              </div>
+            </section>
+            <section class="card">
+              <h2 class="card-title">开发者工具</h2>
+              <div class="opt-row">
+                <span class="opt-label">允许 F12 打开</span>
+                <label class="switch"><input id="opt-allow-devtools" type="checkbox" /><span class="switch-track"></span></label>
+              </div>
+            </section>
+            <section class="card">
+              <div class="opt-row"><span class="opt-label">恢复默认设置</span><button id="btn-reset" class="btn btn-ghost" type="button">恢复默认</button></div>
+            </section>
           </section>
 
           <!-- 关于 -->
@@ -440,13 +359,10 @@
               </div>
             </section>
           </section>
-        </div>
-        <footer class="footer">
-          <span id="opt-status" class="opt-status" role="status" aria-live="polite"></span>
-          <button id="btn-reset" class="btn btn-ghost" type="button">恢复默认</button>
-        </footer>
-      </main>
+
+        </div></main>
       </div>
+      <span id="opt-status" class="opt-status" role="status" aria-live="polite"></span>
     </div>
     <div id="asset-picker-modal" class="asset-picker-modal" hidden>
       <section class="asset-picker-dialog" role="dialog" aria-modal="true" aria-labelledby="asset-picker-title">

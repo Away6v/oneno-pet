@@ -86,12 +86,6 @@ export interface AppConfig {
   quietUntil: number | null;
   /** 主题偏好 */
   theme: ThemeMode;
-  /** 桌面交互行为 */
-  desktop: {
-    locked: boolean;
-    snapToEdge: boolean;
-    clickThrough: boolean;
-  };
   /** 三类定时提醒的配置（久坐 / 喝水 / 下班） */
   reminders: Record<ReminderKind, ReminderConfig>;
 }
@@ -217,11 +211,6 @@ export const DEFAULT_CONFIG: AppConfig = {
   rightClickMenu: { quiet: true, countdown: true },
   quietUntil: null,
   theme: "system",
-  desktop: {
-    locked: false,
-    snapToEdge: false,
-    clickThrough: false,
-  },
   reminders: makeDefaultReminders(),
 };
 
@@ -293,10 +282,11 @@ export interface CountdownState {
 /** 放射菜单扇形的朝向：left 朝左（默认）/ right 朝右（贴近所在显示器左缘时翻转） */
 export type FanSide = "left" | "right";
 
-/** 弹出菜单前，主窗口把本次扇形朝向预先告知菜单窗口（窗口显示前就定好布局，避免显示后再重排） */
-export interface MenuPreparePayload {
-  /** 本次弹出的扇形朝向（主窗口按光标位置与所在显示器左缘算得） */
-  side: FanSide;
+/** 右键位置使用来源窗口内容区的逻辑坐标。 */
+export interface MenuOpenPayload {
+  mode: "main" | "keyboard" | "yierbubu";
+  x: number;
+  y: number;
 }
 
 /** 跨窗口事件名（仅字母 / 数字 / 连字符，符合 Tauri 规则） */
@@ -317,8 +307,7 @@ export const EVENTS = {
   countdownState: "oneno-countdown-state",
   /** 询问面板当前状态（菜单窗口 → 主窗口）；菜单每次绽放时校正一次高亮 */
   countdownQuery: "oneno-countdown-query",
-  /** 弹出菜单前（主窗口 → 菜单窗口）：预先告知扇形朝向并让菜单归零待绽放；载荷为 MenuPreparePayload */
-  menuPrepare: "oneno-menu-prepare",
+  menuOpen: "oneno-menu-open",
 } as const;
 
 /** 支持的素材扩展名（前端提示用；后端亦有校验） */

@@ -40,10 +40,11 @@ function contactShadow(parent: THREE.Group, map: THREE.Texture, width: number, d
   return shadow;
 }
 
-function createKeyboard(desk: THREE.Group, scene: THREE.Scene, layout: KeyboardLayout, z: number) {
+function createKeyboard(desk: THREE.Group, scene: THREE.Scene, layout: KeyboardLayout, z: number, devicesFacePet: boolean) {
   const board = new THREE.Group();
   // 键盘底壳与桌面平行，倾斜只由镜头产生。
   board.position.set(0.24, 0.001, z);
+  board.rotation.y = devicesFacePet ? 0 : Math.PI;
   desk.add(board);
   const { keys, columns, rows } = layout;
   const { width, depth } = getKeyboardSize(layout);
@@ -182,7 +183,7 @@ function createKeyboard(desk: THREE.Group, scene: THREE.Scene, layout: KeyboardL
     const map = texture(width, 110, ctx => {
       ctx.beginPath();
       ctx.roundRect(4, 5, width - 8, 100, 24);
-      ctx.fillStyle = '#fbfaf3';
+      ctx.fillStyle = topColors[entry.key.accent ?? 'normal'];
       ctx.fill();
       ctx.strokeStyle = '#24262e';
       ctx.lineWidth = 6;
@@ -203,6 +204,15 @@ function createKeyboard(desk: THREE.Group, scene: THREE.Scene, layout: KeyboardL
   }
 
   return {
+    clearProjections() {
+      while (popups.length) removePopup(popups.length - 1);
+    },
+    releaseInput() {
+      for (const entry of active) {
+        entry.down = false;
+        entry.until = 0;
+      }
+    },
     pickKey(ray: THREE.Raycaster) {
       const hit = ray.intersectObject(side)[0];
       return hit?.instanceId === undefined ? undefined : entries[hit.instanceId].key.code;
@@ -250,11 +260,11 @@ function createKeyboard(desk: THREE.Group, scene: THREE.Scene, layout: KeyboardL
   };
 }
 
-function createMouse(desk: THREE.Group, shadowMap: THREE.Texture, x: number, z: number) {
+function createMouse(desk: THREE.Group, shadowMap: THREE.Texture, x: number, z: number, devicesFacePet: boolean) {
   const home = new THREE.Vector3(x, 0.001, z);
   const mouse = new THREE.Group();
   const shape = new THREE.Group();
-  shape.rotation.y = -0.05;
+  shape.rotation.y = -0.05 + (devicesFacePet ? 0 : Math.PI);
   mouse.position.copy(home);
   mouse.add(shape);
   desk.add(mouse);
@@ -342,7 +352,7 @@ function createMouse(desk: THREE.Group, shadowMap: THREE.Texture, x: number, z: 
   scrollMark.scale.set(0.18, 0.18, 1);
   scrollMark.renderOrder = 16;
   scrollMark.visible = false;
-  mouse.add(scrollMark);
+  shape.add(scrollMark);
   const buttons = [1, -1].map(sign => {
     const plateGeo = new THREE.PlaneGeometry(1, 1, 8, 8);
     const pos = plateGeo.attributes.position;
@@ -371,11 +381,27 @@ function createMouse(desk: THREE.Group, shadowMap: THREE.Texture, x: number, z: 
   let lastScroll = -Infinity;
   let middleDown = false;
   return {
-    move(x: number, y: number) {
+    releaseInput() {
+      lastPointer = undefined;
+      target.set(0, 0, 0);
+      middleDown = false;
+      wheelTravel = 0;
+      lastScroll = -Infinity;
+      for (const button of buttons) {
+        button.down = false;
+        button.until = 0;
+      }
+    },
+    move(x: number, y: number, viewAngle: number) {
       if (lastPointer) {
-        // 桌宠与用户相对，上下和左右移动均反向映射。
-        target.x = THREE.MathUtils.clamp(target.x - (x - lastPointer[0]) * 0.001, -0.09, 0.075);
-        target.z = THREE.MathUtils.clamp(target.z - (y - lastPointer[1]) * 0.001, -0.07, 0.07);
+        // 从屏幕方向换算到斜放的桌面，鼠标外壳的朝向不参与计算。
+        const angle = THREE.MathUtils.degToRad(viewAngle);
+        const across = Math.cos(angle);
+        const depth = Math.sin(angle);
+        const dx = (x - lastPointer[0]) * 0.001;
+        const dy = (y - lastPointer[1]) * 0.001;
+        target.x = THREE.MathUtils.clamp(target.x + dx * across + dy * depth, -0.09, 0.075);
+        target.z = THREE.MathUtils.clamp(target.z - dx * depth + dy * across, -0.07, 0.07);
       }
       lastPointer = [x, y];
     },
@@ -428,7 +454,7 @@ function createMouse(desk: THREE.Group, shadowMap: THREE.Texture, x: number, z: 
   };
 }
 
-export function createDevices(desk: THREE.Group, scene: THREE.Scene, layout: KeyboardLayout) {
+export function createDevices(desk: THREE.Group, scene: THREE.Scene, layout: KeyboardLayout, devicesFacePet: boolean) {
   const shadow = texture(96, 96, ctx => {
     const gradient = ctx.createRadialGradient(48, 48, 10, 48, 48, 48);
     gradient.addColorStop(0, 'rgba(19,21,24,0.53)');
@@ -441,7 +467,7 @@ export function createDevices(desk: THREE.Group, scene: THREE.Scene, layout: Key
   const keyboardZ = 1.525 - depth / 2;
   const mouseX = 0.24 - width / 2 - 0.245;
   return {
-    keyboard: createKeyboard(desk, scene, layout, keyboardZ),
-    mouse: createMouse(desk, shadow, mouseX, keyboardZ - 0.12),
+    keyboard: createKeyboard(desk, scene, layout, keyboardZ, devicesFacePet),
+    mouse: createMouse(desk, shadow, mouseX, keyboardZ - 0.12, devicesFacePet),
   };
 }

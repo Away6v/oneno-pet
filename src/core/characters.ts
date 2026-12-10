@@ -205,12 +205,6 @@ export const CHARACTERS: Record<CharacterKey, CharacterDef> = {
         label: "出租车",
       },
       {
-        id: "yier-doze",
-        file: "yier-doze.gif",
-        category: "idle",
-        label: "打盹",
-      },
-      {
         id: "yier-mop",
         file: "yier-mop.gif",
         category: "idle",
@@ -359,12 +353,6 @@ export const CHARACTERS: Record<CharacterKey, CharacterDef> = {
         file: "yier-moto.gif",
         category: "idle",
         label: "骑摩托",
-      },
-      {
-        id: "yier-getoff",
-        file: "yier-getoff.gif",
-        category: "idle",
-        label: "收工",
       },
       {
         id: "yier-tired",
@@ -654,12 +642,6 @@ export const CHARACTERS: Record<CharacterKey, CharacterDef> = {
         file: "bubu-pose.gif",
         category: "idle",
         label: "站姿",
-      },
-      {
-        id: "bubu-doze",
-        file: "bubu-doze.gif",
-        category: "idle",
-        label: "打盹",
       },
       {
         id: "bubu-feed",

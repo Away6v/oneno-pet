@@ -1,7 +1,8 @@
 import './style.css';
+import { defaultLayout } from '../keyboard/keyboard-layout';
 import { keyAtPoint, keyForCode, keyPoint, keyPosition, type KeyPlacement } from './keyboard';
 import { mouseGripPoint, mouseHome, type MousePosition } from './mouse';
-import { drawBearScene, drawSceneChair, scene, type Character, type HeadHitArea, type HeadRubMotion, type PawMotion } from './bearScene';
+import { drawBearScene, drawSceneChair, scene, type Character, type HeadHitArea, type HeadRubMotion, type PawMotion, type Workstation } from './bearScene';
 import { drawFishingFrame, fishingEntryFrame, fishingFrameMs } from './fishing';
 import { fishingChairMotion, fishingEnterMs, fishingHandoff } from './fishingChairMotion';
 import { smoothStep } from './drawUtils';
@@ -230,7 +231,7 @@ async function startBearScene(
   let projectionEnabled = projectionControl.checked;
   const depths = new Map<KeyPlacement, number>();
   const mouse = { ...mouseHome };
-  const workstation = { pressDepths: depths, mouse, devicesFacePet: false };
+  const workstation: Workstation = { pressDepths: depths, mouse, devicesFacePet: false, keyboardLayout: defaultLayout };
   let character = syncCharacter();
 
   function setSceneOpacity(percentage: number): void {
@@ -257,12 +258,12 @@ async function startBearScene(
       character = settings.preferences.character;
       projectionEnabled = settings.preferences.keyProjection;
       workstation.devicesFacePet = settings.preferences.devicesFacePet;
+      workstation.keyboardLayout = settings.preferences.keyboardLayout;
       setSceneOpacity(settings.preferences.opacity);
     } catch (error) {
       console.error('读取桌宠设置失败', error);
     }
     canvas.tabIndex = 0;
-    canvas.title = '按住头顶揉一揉，按住左脸颊捏一捏，拖动身体或键盘移动桌宠，右键打开桌宠菜单';
     canvas.addEventListener('contextmenu', (event) => {
       event.preventDefault();
       void core.invoke('open_pet_menu', { x: event.clientX, y: event.clientY }).catch((error: unknown) => {
@@ -943,6 +944,8 @@ async function startBearScene(
       }
     }
     updateInput(motion);
+    // 部分键盘不发送 Pause 的松开事件，按一次就让键帽回弹。
+    if (key.code === 'Pause') release(source);
   }
 
   function release(source: string): void {
@@ -961,7 +964,7 @@ async function startBearScene(
     recordActivity();
     if (event.target instanceof Element && header.contains(event.target)
       && (event.code === 'Space' || event.code === 'Enter' || event.code.startsWith('Arrow'))) return;
-    const key = keyForCode(event.code);
+    const key = keyForCode(workstation.keyboardLayout, event.code);
     if (!key) return;
     if (!preserveBrowserShortcut(event)) event.preventDefault();
     if (!event.repeat) hold(`key:${event.code}`, key, true);
@@ -1145,7 +1148,7 @@ async function startBearScene(
     }
     const point = scenePoint(event);
     const key = fishingFrameVisible || characterSwitch || entranceStartedAt !== null
-      ? undefined : keyAtPoint(point.x, point.y, workstation.devicesFacePet);
+      ? undefined : keyAtPoint(workstation.keyboardLayout, point.x, point.y, workstation.devicesFacePet);
     if (!key) {
       if (event.isPrimary && event.pointerType === 'mouse' && !activeIdle && !idleExit && isOnCheek(point)) {
         canvas.setPointerCapture(event.pointerId);
@@ -1223,16 +1226,18 @@ async function startBearScene(
 
   window.addEventListener('blur', () => resetInput());
   if (petWindow) {
-    void petWindow.listen<boolean>('pet-input-enabled', ({ payload }) => {
-      if (inputEnabled === payload) return;
-      inputEnabled = payload;
-      resetInput();
-      clearKeyProjections();
-    });
     void petWindow.listen<PetPreferences>('pet-preferences', ({ payload }) => {
       setSceneOpacity(payload.opacity);
-      if (workstation.devicesFacePet !== payload.devicesFacePet) {
-        workstation.devicesFacePet = payload.devicesFacePet;
+      const directionChanged = workstation.devicesFacePet !== payload.devicesFacePet;
+      const layoutChanged = workstation.keyboardLayout !== payload.keyboardLayout;
+      const inputChanged = inputEnabled !== payload.inputEnabled;
+      inputEnabled = payload.inputEnabled;
+      workstation.devicesFacePet = payload.devicesFacePet;
+      workstation.keyboardLayout = payload.keyboardLayout;
+      if (layoutChanged || inputChanged) {
+        clearKeyProjections();
+        resetInput();
+      } else if (directionChanged) {
         finishKeyTap(false);
         clearKeyProjections();
         if (left.target === 'mouse') left.from = null;
@@ -1253,12 +1258,12 @@ async function startBearScene(
       } else if (payload.kind === 'reset') {
         resetInput();
       } else if (payload.kind === 'key' || payload.kind === 'backgroundKey') {
-        const source = `background:${payload.code}`;
+        const source = `key:${payload.code}`;
         if (!payload.down) {
-          // 松开前可能已经把焦点切回桌宠。
+          // 原生松键和网页松键都释放同一个键，切换焦点时也能回弹。
           release(source);
         } else if (payload.kind === 'backgroundKey' || !document.hasFocus()) {
-          const key = keyForCode(payload.code);
+          const key = keyForCode(workstation.keyboardLayout, payload.code);
           if (key) hold(source, key, true);
         }
       }

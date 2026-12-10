@@ -1,7 +1,8 @@
 import type { Character } from './bearScene';
 import {
-  bell, clamp, clipAboveKeyboard, easeInCubic, easeInOutCubic, easeOutBack, easeOutCubic, mix, oval, plateau, smoothStep,
+  bell, clamp, easeInCubic, easeInOutCubic, easeOutBack, easeOutCubic, mix, oval, plateau, smoothStep,
 } from './drawUtils';
+import { clipAboveKeyboard } from './keyboard';
 import { stretchEnterMs, stretchExitPoseAt, stretchPoseAt, type StretchPose } from './stretchMotion';
 import { whistleEnterMs, whistleExitPoseAt, whistlePoseAt, type WhistlePose } from './whistle';
 import { makeupExitPoseAt, makeupPoseAt, type MakeupPose } from './makeupMotion';

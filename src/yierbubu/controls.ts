@@ -1,70 +1,42 @@
-import { invoke } from '@tauri-apps/api/core';
 import { emitTo } from '@tauri-apps/api/event';
 import { getCurrentWindow, LogicalSize, PhysicalPosition, availableMonitors } from '@tauri-apps/api/window';
 import { WebviewWindow } from '@tauri-apps/api/webviewWindow';
-import { loadPreferences, savePreferences, type PetPreferences } from './preferences';
+import { layoutIds } from '../keyboard/keyboard-layout';
+import { syncRange } from '../settings/range';
+import { loadPreferences, resetPreferences, updatePreferences } from './preferences';
 
 export async function setupYierbubuControls(): Promise<void> {
   const input = (id: string) => document.getElementById(id) as HTMLInputElement;
   const select = (id: string) => document.getElementById(id) as HTMLSelectElement;
-  const visible = input('yb-visible');
   const character = select('yb-character');
   const response = input('yb-input');
   const projection = input('yb-projection');
   const direction = select('yb-direction');
-  const top = input('yb-top');
-  const through = input('yb-through');
+  const layout = select('yb-keyboard-layout');
+  layout.innerHTML = layoutIds.map(id => `<option value="${id}">${id} 键</option>`).join('');
   const size = input('yb-size');
   const opacity = input('yb-opacity');
   const target = () => WebviewWindow.getByLabel('yierbubu');
   const output = (id: string, value: number) => { (document.getElementById(id) as HTMLOutputElement).value = `${value}%`; };
-  let visibilityVersion = 0;
   const refresh = async () => {
-    const version = visibilityVersion;
     const prefs = loadPreferences();
     character.value = prefs.character;
     response.checked = prefs.inputEnabled;
     projection.checked = prefs.keyProjection;
     direction.value = prefs.devicesFacePet ? 'reverse' : 'normal';
-    top.checked = prefs.alwaysOnTop;
-    through.checked = prefs.clickThrough;
-    size.value = String(prefs.scale);
-    opacity.value = String(prefs.opacity);
+    layout.value = prefs.keyboardLayout;
+    syncRange(size, prefs.scale);
+    syncRange(opacity, prefs.opacity);
     output('yb-size-value', prefs.scale);
     output('yb-opacity-value', prefs.opacity);
-    const win = await target();
-    const isVisible = win ? await win.isVisible() : false;
-    if (version === visibilityVersion) visible.checked = isVisible;
   };
-  const update = async (change: Partial<PetPreferences>) => {
-    const prefs = { ...loadPreferences(), ...change };
-    savePreferences(prefs);
-    await emitTo('yierbubu', 'pet-preferences', prefs);
-    if (change.inputEnabled !== undefined) await emitTo('yierbubu', 'pet-input-enabled', prefs.inputEnabled);
-  };
-  visible.onchange = async () => {
-    visible.disabled = true;
-    try {
-      const win = await target();
-      if (!win) { visible.checked = false; return; }
-      if (visible.checked) {
-        await invoke('set_mode_visible', { mode: 'yierbubu', visible: true });
-        await emitTo('yierbubu', 'pet-show');
-      } else await invoke('set_mode_visible', { mode: 'yierbubu', visible: false });
-    } catch { void refresh(); }
-    finally { visible.disabled = false; }
-  };
-  character.onchange = () => { void update({ character: character.value === '布布' ? '布布' : '一二' }); };
-  response.onchange = () => { void update({ inputEnabled: response.checked }); };
-  projection.onchange = () => { void update({ keyProjection: projection.checked }); };
-  direction.onchange = () => { void update({ devicesFacePet: direction.value === 'reverse' }); };
-  top.onchange = async () => {
-    try { const win = await target(); if (!win) throw new Error(); await win.setAlwaysOnTop(top.checked); await update({ alwaysOnTop: top.checked }); }
-    catch { top.checked = !top.checked; }
-  };
-  through.onchange = async () => {
-    try { const win = await target(); if (!win) throw new Error(); await win.setIgnoreCursorEvents(through.checked); await update({ clickThrough: through.checked }); }
-    catch { through.checked = !through.checked; }
+  character.onchange = () => { void updatePreferences({ character: character.value === '布布' ? '布布' : '一二' }); };
+  response.onchange = () => { void updatePreferences({ inputEnabled: response.checked }); };
+  projection.onchange = () => { void updatePreferences({ keyProjection: projection.checked }); };
+  direction.onchange = () => { void updatePreferences({ devicesFacePet: direction.value === 'reverse' }); };
+  layout.onchange = () => {
+    const keyboardLayout = layoutIds.find(id => id === layout.value);
+    if (keyboardLayout) void updatePreferences({ keyboardLayout });
   };
   let resizeQueue = Promise.resolve();
   size.oninput = () => { output('yb-size-value', Number(size.value)); };
@@ -73,22 +45,38 @@ export async function setupYierbubuControls(): Promise<void> {
     resizeQueue = resizeQueue.then(async () => {
       const win = await target();
       if (!win) return;
-      const [position, oldSize, monitors] = await Promise.all([win.outerPosition(), win.outerSize(), availableMonitors()]);
-      await win.setSize(new LogicalSize(600 * scale / 100, 500 * scale / 100));
-      const newSize = await win.outerSize();
-      const monitor = monitors.find(m => position.x >= m.workArea.position.x && position.x < m.workArea.position.x + m.workArea.size.width && position.y >= m.workArea.position.y && position.y < m.workArea.position.y + m.workArea.size.height);
-      if (monitor) {
-        const area = monitor.workArea;
-        const x = Math.max(area.position.x, Math.min(position.x + oldSize.width - newSize.width, area.position.x + area.size.width - newSize.width));
-        const y = Math.max(area.position.y, Math.min(position.y + oldSize.height - newSize.height, area.position.y + area.size.height - newSize.height));
-        await win.setPosition(new PhysicalPosition(x, y));
-      }
-      await update({ scale });
+      await resizePetWindow(win, scale);
+      await updatePreferences({ scale });
     }).catch(() => { void refresh(); });
   };
-  opacity.oninput = () => { const value = Number(opacity.value); output('yb-opacity-value', value); void update({ opacity: value }); };
+  opacity.oninput = () => { const value = Number(opacity.value); output('yb-opacity-value', value); void updatePreferences({ opacity: value }); };
   const settingsWindow = getCurrentWindow();
-  await settingsWindow.listen<boolean>('yierbubu-visibility-changed', ({ payload }) => { visibilityVersion++; visible.checked = payload; });
+  window.addEventListener('yierbubu-settings-refresh', () => { void refresh(); });
   await settingsWindow.onFocusChanged(({ payload }) => { if (payload) void refresh(); });
   await refresh();
+}
+
+/** 恢复默认时同步窗口属性、角色和交互状态。 */
+export async function resetYierbubuControls(): Promise<void> {
+  const prefs = resetPreferences();
+  const target = await WebviewWindow.getByLabel('yierbubu');
+  if (target) {
+    await resizePetWindow(target, prefs.scale);
+    await emitTo('yierbubu', 'pet-preferences', prefs);
+  }
+  window.dispatchEvent(new Event('yierbubu-settings-refresh'));
+}
+
+/** 调整尺寸时保持右下角位置，并将窗口限制在当前屏幕内。 */
+async function resizePetWindow(target: WebviewWindow, scale: number): Promise<void> {
+  const [position, oldSize, monitors] = await Promise.all([target.outerPosition(), target.outerSize(), availableMonitors()]);
+  await target.setSize(new LogicalSize(600 * scale / 100, 500 * scale / 100));
+  const newSize = await target.outerSize();
+  const monitor = monitors.find(m => position.x >= m.workArea.position.x && position.x < m.workArea.position.x + m.workArea.size.width && position.y >= m.workArea.position.y && position.y < m.workArea.position.y + m.workArea.size.height);
+  if (monitor) {
+    const area = monitor.workArea;
+    const x = Math.max(area.position.x, Math.min(position.x + oldSize.width - newSize.width, area.position.x + area.size.width - newSize.width));
+    const y = Math.max(area.position.y, Math.min(position.y + oldSize.height - newSize.height, area.position.y + area.size.height - newSize.height));
+    await target.setPosition(new PhysicalPosition(x, y));
+  }
 }

@@ -20,7 +20,7 @@ const head = new Path2D('M 164 218 C 156 160 176 116 195 103 C 183 60 225 42 248
 const bearToTile = new DOMMatrix().translate(-left, -top).multiply(bearToScene);
 const tileToBear = bearToTile.inverse();
 
-// 键盘后沿在 tile 坐标系下的裁切线（与 drawUtils.clipAboveKeyboard 一致，留 4px 余量自然藏入键帽后）。
+// 键盘后沿在补妆局部坐标系下的裁切线，留 4px 余量自然藏入键帽后。
 function clipAboveDeskInTile(ctx: CanvasRenderingContext2D): void {
   const yAt = (x: number) => 296 + (x - 205) * 0.047;
   ctx.beginPath();

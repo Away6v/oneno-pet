@@ -14,7 +14,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "oneno-pet",
+        "title": "动画桌宠",
         "url": "index.html",
         "devtools": false,
         "width": 160,
@@ -96,7 +96,7 @@
       },
       {
         "label": "keyboard",
-        "title": "键鼠",
+        "title": "键鼠显示",
         "url": "keyboard.html",
         "width": 312,
         "height": 145,
@@ -110,25 +110,10 @@
       },
       {
         "label": "yierbubu",
-        "title": "一二布布",
+        "title": "互动桌宠",
         "url": "yierbubu.html",
         "width": 360,
         "height": 300,
-        "transparent": true,
-        "decorations": false,
-        "alwaysOnTop": true,
-        "skipTaskbar": true,
-        "resizable": false,
-        "shadow": false,
-        "visible": false,
-        "focus": false
-      },
-      {
-        "label": "yierbubu-menu",
-        "title": "一二布布菜单",
-        "url": "yierbubu-menu.html",
-        "width": 190,
-        "height": 210,
         "transparent": true,
         "decorations": false,
         "alwaysOnTop": true,

@@ -1,10 +1,12 @@
 import './style.css';
 import * as THREE from 'three';
-import { emitTo } from '@tauri-apps/api/event';
+import { emitMenuOpen } from '../core/bus';
+import { watchPetDesktopOptions } from '../core/desktopOptions';
 import { currentMonitor, getCurrentWindow, LogicalSize, PhysicalPosition } from '@tauri-apps/api/window';
 import { createDeskScene } from './desk';
 import { createDevices } from './devices';
-import { defaultLayout, layoutIds, layouts, type LayoutId } from './keyboard-layout';
+import { layouts } from './keyboard-layout';
+import { loadKeyboardPreferences, type KeyboardPreferences } from './preferences';
 
 type DesktopInput =
   | { kind: 'key' | 'button'; code: number; down: boolean }
@@ -12,15 +14,13 @@ type DesktopInput =
   | { kind: 'wheel'; delta: number };
 
 const app = document.querySelector<HTMLDivElement>('#app')!;
-app.innerHTML = '<div class="desk-visual"><canvas id="devices"></canvas></div><div id="area-border" aria-hidden="true"></div>';
+app.innerHTML = '<div class="desk-visual"><canvas id="devices"></canvas></div>';
 const visual = app.querySelector<HTMLDivElement>('.desk-visual')!;
 const canvas = app.querySelector<HTMLCanvasElement>('#devices')!;
-const areaBorder = app.querySelector<HTMLDivElement>('#area-border')!;
-areaBorder.hidden = localStorage.getItem('keyboard.showArea') !== 'true';
 const win = getCurrentWindow();
-void win.setIgnoreCursorEvents(localStorage.getItem('keyboard.clickThrough') === 'true');
-const storedLayout = localStorage.getItem('keyboard.keyboardLayout');
-const initialLayout = layoutIds.find(id => id === storedLayout) ?? defaultLayout;
+let locked = false;
+void watchPetDesktopOptions(value => { locked = value; });
+let preferences = loadKeyboardPreferences();
 const storedPercent = (key: string, min: number, max: number) => {
   const stored = localStorage.getItem(key);
   const value = stored === null ? 100 : Number(stored);
@@ -45,14 +45,24 @@ async function resizePet(percent: number) {
 }
 
 let resizeQueue = Promise.resolve();
-async function openSettings() {
-  await emitTo('settings', 'keyboard-open-settings');
-}
-app.addEventListener('contextmenu', event => { event.preventDefault(); void openSettings(); });
+app.addEventListener('contextmenu', event => {
+  event.preventDefault();
+  void emitMenuOpen('keyboard', event.clientX, event.clientY);
+});
 const ray = new THREE.Raycaster();
 let pendingKey: { code: number; pointer: number; x: number; y: number } | undefined;
+function cancelKeyTap(): void {
+  const pointer = pendingKey?.pointer;
+  pendingKey = undefined;
+  if (pointer !== undefined && canvas.hasPointerCapture(pointer)) canvas.releasePointerCapture(pointer);
+}
+
 canvas.addEventListener('pointerdown', event => {
   if (event.button !== 0) return;
+  if (!preferences.inputEnabled) {
+    if (!locked) void win.startDragging();
+    return;
+  }
   const rect = canvas.getBoundingClientRect();
   ray.setFromCamera(new THREE.Vector2(
     2 * (event.clientX - rect.left) / rect.width - 1,
@@ -64,14 +74,13 @@ canvas.addEventListener('pointerdown', event => {
     canvas.setPointerCapture(event.pointerId);
     return;
   }
-  void win.startDragging();
+  if (!locked) void win.startDragging();
 });
 canvas.addEventListener('pointermove', event => {
   if (!pendingKey || pendingKey.pointer !== event.pointerId) return;
   if (Math.hypot(event.clientX - pendingKey.x, event.clientY - pendingKey.y) <= 4) return;
-  pendingKey = undefined;
-  canvas.releasePointerCapture(event.pointerId);
-  void win.startDragging();
+  cancelKeyTap();
+  if (!locked) void win.startDragging();
 });
 canvas.addEventListener('pointerup', event => {
   if (!pendingKey || pendingKey.pointer !== event.pointerId || event.button !== 0) return;
@@ -79,7 +88,7 @@ canvas.addEventListener('pointerup', event => {
   pendingKey = undefined;
   if (heldKeys.has(code)) return;
   const now = performance.now();
-  stage.keyboard.handleKey(code, true, now);
+  stage.keyboard.handleKey(code, true, now, preferences.keyProjection);
   stage.keyboard.handleKey(code, false, now);
 });
 canvas.addEventListener('lostpointercapture', () => { pendingKey = undefined; });
@@ -89,11 +98,11 @@ renderer.setClearColor(0x000000, 0);
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 
-function createStage(id: LayoutId) {
-  const layout = layouts[id];
+function createStage(prefs: KeyboardPreferences) {
+  const layout = layouts[prefs.keyboardLayout];
   const desk = createDeskScene(layout);
   desk.setAngle(viewAngle);
-  return { ...desk, ...createDevices(desk.devices, desk.scene, layout) };
+  return { ...desk, ...createDevices(desk.devices, desk.scene, layout, prefs.devicesFacePet) };
 }
 
 function disposeStage(scene: THREE.Scene) {
@@ -122,24 +131,33 @@ function disposeStage(scene: THREE.Scene) {
   scene.clear();
 }
 
-let stage = createStage(initialLayout);
+let stage = createStage(preferences);
 const heldKeys = new Set<number>();
+void win.listen<KeyboardPreferences>('keyboard-preferences', ({ payload }) => {
+  const rebuild = preferences.keyboardLayout !== payload.keyboardLayout || preferences.devicesFacePet !== payload.devicesFacePet;
+  const paused = preferences.inputEnabled && !payload.inputEnabled;
+  if (!payload.inputEnabled) heldKeys.clear();
+  if (rebuild || paused) cancelKeyTap();
+  if (rebuild) {
+    const next = createStage(payload);
+    const now = performance.now();
+    // 切换布局或朝向时，仍按住的键跟随新键帽，浮起的旧投影留在旧场景清除。
+    for (const code of heldKeys) next.keyboard.handleKey(code, true, now, false);
+    disposeStage(stage.scene);
+    stage = next;
+    resize();
+  } else {
+    if (paused) {
+      stage.keyboard.releaseInput();
+      stage.mouse.releaseInput();
+    }
+    if (paused || !payload.keyProjection) stage.keyboard.clearProjections();
+  }
+  preferences = payload;
+});
+
 void win.listen<{ kind: string; value?: string | number | boolean }>('settings-change', ({ payload }) => {
   switch (payload.kind) {
-    case 'layout': {
-      const id = layoutIds.find(value => value === payload.value);
-      if (!id) break;
-      const next = createStage(id);
-      const now = performance.now();
-      // 切换布局时保留仍按住的键，不重复显示气泡。
-      for (const code of heldKeys) next.keyboard.handleKey(code, true, now, false);
-      disposeStage(stage.scene);
-      stage = next;
-      resize();
-      break;
-    }
-    case 'top': void win.setAlwaysOnTop(Boolean(payload.value)); break;
-    case 'area': areaBorder.hidden = payload.value !== true; break;
     case 'angle': {
       const value = Number(payload.value);
       if (Number.isFinite(value)) {
@@ -169,7 +187,6 @@ function resize() {
 }
 window.addEventListener('resize', resize);
 resize();
-void win.setAlwaysOnTop(localStorage.getItem('keyboard.topmost') !== 'false');
 function updateOpacity() {
   visual.style.opacity = String(petOpacity / 100);
 }
@@ -177,18 +194,19 @@ updateOpacity();
 resizeQueue = resizeQueue.then(() => resizePet(petSize));
 
 void win.listen<DesktopInput>('desktop-input', ({ payload }) => {
+  if (!preferences.inputEnabled) return;
   const now = performance.now();
   switch (payload.kind) {
     case 'key':
       if (payload.down && payload.code !== 0x13) heldKeys.add(payload.code);
       else heldKeys.delete(payload.code);
-      stage.keyboard.handleKey(payload.code, payload.down, now);
+      stage.keyboard.handleKey(payload.code, payload.down, now, preferences.keyProjection);
       break;
     case 'button':
       stage.mouse.button(payload.code, payload.down, now);
       break;
     case 'move':
-      stage.mouse.move(payload.x, payload.y);
+      stage.mouse.move(payload.x, payload.y, viewAngle);
       break;
     case 'wheel':
       stage.mouse.scroll(payload.delta, now);

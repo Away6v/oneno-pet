@@ -4,7 +4,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -74,10 +74,10 @@ fn quit(app: AppHandle) {
     app.exit(0);
 }
 
-/// 读取配置；不存在时返回 null
-#[tauri::command]
-fn load_config(app: AppHandle) -> Result<Option<Value>, String> {
-    let p = data_dir(&app)?.join("config.json");
+static CONFIG_WRITE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn read_config(app: &AppHandle) -> Result<Option<Value>, String> {
+    let p = data_dir(app)?.join("config.json");
     if !p.exists() {
         return Ok(None);
     }
@@ -89,14 +89,20 @@ fn load_config(app: AppHandle) -> Result<Option<Value>, String> {
     Ok(Some(v))
 }
 
-/// 写入配置
 #[tauri::command]
-fn save_config(app: AppHandle, config: Value) -> Result<(), String> {
-    let dir = data_dir(&app)?;
-    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let p = dir.join("config.json");
-    let raw = serde_json::to_string_pretty(&config).map_err(|e| e.to_string())?;
-    atomic_write(&p, raw.as_bytes())?;
+fn load_config(app: AppHandle) -> Result<Option<Value>, String> {
+    let _guard = CONFIG_WRITE_LOCK.lock().map_err(|error| error.to_string())?;
+    read_config(&app)
+}
+
+/// 写入模式设置时保留公共桌面选项，避免常驻窗口用旧配置覆盖它们。
+#[tauri::command]
+fn save_config(app: AppHandle, mut config: Value) -> Result<(), String> {
+    let _guard = CONFIG_WRITE_LOCK.lock().map_err(|error| error.to_string())?;
+    let stored = read_config(&app)?.unwrap_or(Value::Null);
+    config["desktop"] = serde_json::to_value(DesktopOptions::from_config(&stored))
+        .map_err(|error| error.to_string())?;
+    write_config(&app, &config)?;
     // 所有配置保存入口都同步权限，恢复默认时也立即禁用 F12。
     #[cfg(windows)]
     app.state::<DevtoolsState>().enabled.store(
@@ -104,6 +110,85 @@ fn save_config(app: AppHandle, config: Value) -> Result<(), String> {
         std::sync::atomic::Ordering::SeqCst,
     );
     Ok(())
+}
+
+fn write_config(app: &AppHandle, config: &Value) -> Result<(), String> {
+    let dir = data_dir(app)?;
+    fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
+    let raw = serde_json::to_string_pretty(config).map_err(|error| error.to_string())?;
+    atomic_write(&dir.join("config.json"), raw.as_bytes())
+}
+
+#[derive(Clone, Copy, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DesktopOptions {
+    locked: bool,
+    click_through: bool,
+    always_on_top: bool,
+    show_area: bool,
+}
+
+impl DesktopOptions {
+    fn from_config(config: &Value) -> Self {
+        let desktop = &config["desktop"];
+        Self {
+            locked: desktop["locked"].as_bool().unwrap_or(false),
+            click_through: desktop["clickThrough"].as_bool().unwrap_or(false),
+            always_on_top: desktop["alwaysOnTop"].as_bool().unwrap_or(true),
+            show_area: desktop["showArea"].as_bool().unwrap_or(false),
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DesktopOptionsPatch {
+    locked: Option<bool>,
+    click_through: Option<bool>,
+    always_on_top: Option<bool>,
+    show_area: Option<bool>,
+}
+
+#[tauri::command]
+fn get_desktop_options(app: AppHandle) -> Result<DesktopOptions, String> {
+    let config = load_config(app)?.unwrap_or(Value::Null);
+    Ok(DesktopOptions::from_config(&config))
+}
+
+fn apply_desktop_options(app: &AppHandle, options: DesktopOptions) -> tauri::Result<()> {
+    for label in ["main", "keyboard", "yierbubu"] {
+        if let Some(window) = app.get_webview_window(label) {
+            window.set_always_on_top(options.always_on_top)?;
+            window.set_ignore_cursor_events(options.click_through)?;
+        }
+    }
+    Ok(())
+}
+
+fn update_desktop_options(
+    app: &AppHandle,
+    update: impl FnOnce(&mut DesktopOptions),
+) -> Result<DesktopOptions, String> {
+    let _guard = CONFIG_WRITE_LOCK.lock().map_err(|error| error.to_string())?;
+    let mut config = read_config(app)?.unwrap_or_else(|| serde_json::json!({}));
+    let mut options = DesktopOptions::from_config(&config);
+    update(&mut options);
+    config["desktop"] = serde_json::to_value(options).map_err(|error| error.to_string())?;
+    write_config(app, &config)?;
+    let applied = apply_desktop_options(app, options);
+    let _ = app.emit("oneno-desktop-options-changed", options);
+    applied.map_err(|error| error.to_string())?;
+    Ok(options)
+}
+
+#[tauri::command]
+fn set_desktop_options(app: AppHandle, patch: DesktopOptionsPatch) -> Result<DesktopOptions, String> {
+    update_desktop_options(&app, |options| {
+        if let Some(value) = patch.locked { options.locked = value; }
+        if let Some(value) = patch.click_through { options.click_through = value; }
+        if let Some(value) = patch.always_on_top { options.always_on_top = value; }
+        if let Some(value) = patch.show_area { options.show_area = value; }
+    })
 }
 
 /// 使用同目录临时文件替换，避免进程中断时留下半份配置。
@@ -300,56 +385,250 @@ fn set_autostart(enabled: bool) -> Result<(), String> {
     }
 }
 
-// 串行处理模式切换，避免不同入口同时显示多个窗口。
-static MODE_VISIBILITY_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+struct ModePlacement {
+    mode: String,
+    anchor: tauri::PhysicalPosition<i32>,
+    position: tauri::PhysicalPosition<i32>,
+    size: tauri::PhysicalSize<u32>,
+}
+
+const DESKTOP_MODES: [&str; 3] = ["main", "keyboard", "yierbubu"];
+
+// 同一把锁保护显示状态和共享定位点，设置页、托盘及右键菜单使用同一套切换逻辑。
+static MODE_PLACEMENT: std::sync::Mutex<Option<ModePlacement>> = std::sync::Mutex::new(None);
+
+fn visible_mode_window(app: &AppHandle) -> Result<Option<tauri::WebviewWindow>, String> {
+    for label in DESKTOP_MODES {
+        if let Some(window) = app.get_webview_window(label) {
+            if window.is_visible().map_err(|error| error.to_string())? {
+                return Ok(Some(window));
+            }
+        }
+    }
+    Ok(None)
+}
+
+fn current_mode_window(
+    app: &AppHandle,
+    last: Option<&ModePlacement>,
+) -> Result<tauri::WebviewWindow, String> {
+    visible_mode_window(app)?
+        .or_else(|| last.and_then(|state| app.get_webview_window(&state.mode)))
+        .or_else(|| app.get_webview_window("main"))
+        .ok_or_else(|| "找不到桌面窗口".into())
+}
+
+fn capture_mode_placement(
+    window: &tauri::WebviewWindow,
+    previous: Option<&ModePlacement>,
+) -> Result<ModePlacement, String> {
+    let position = window.outer_position().map_err(|error| error.to_string())?;
+    let size = window.outer_size().map_err(|error| error.to_string())?;
+    // 未拖动或缩放时沿用原定位点，避免屏幕边缘的临时收拢造成往返漂移。
+    let anchor = previous
+        .filter(|last| last.mode == window.label() && last.position == position && last.size == size)
+        .map(|last| last.anchor)
+        .unwrap_or_else(|| tauri::PhysicalPosition::new(
+            position.x + (size.width / 2) as i32,
+            position.y + (size.height / 2) as i32,
+        ));
+    Ok(ModePlacement { mode: window.label().to_owned(), anchor, position, size })
+}
+
+fn position_at_anchor(
+    anchor: tauri::PhysicalPosition<i32>,
+    size: tauri::PhysicalSize<u32>,
+    area: Option<(tauri::PhysicalPosition<i32>, tauri::PhysicalSize<u32>)>,
+) -> tauri::PhysicalPosition<i32> {
+    let mut x = i64::from(anchor.x) - i64::from(size.width / 2);
+    let mut y = i64::from(anchor.y) - i64::from(size.height / 2);
+    if let Some((origin, extent)) = area {
+        let left = i64::from(origin.x);
+        let top = i64::from(origin.y);
+        x = x.clamp(left, left + i64::from(extent.width.saturating_sub(size.width)));
+        y = y.clamp(top, top + i64::from(extent.height.saturating_sub(size.height)));
+    }
+    tauri::PhysicalPosition::new(x as i32, y as i32)
+}
+
+fn position_in_corner(
+    origin: tauri::PhysicalPosition<i32>,
+    extent: tauri::PhysicalSize<u32>,
+    size: tauri::PhysicalSize<u32>,
+    margin: u32,
+) -> tauri::PhysicalPosition<i32> {
+    tauri::PhysicalPosition::new(
+        origin.x + extent.width.saturating_sub(size.width).saturating_sub(margin) as i32,
+        origin.y + extent.height.saturating_sub(size.height).saturating_sub(margin) as i32,
+    )
+}
+
+fn place_mode_in_corner(window: &tauri::WebviewWindow, monitor: &tauri::Monitor) -> Result<(), String> {
+    let area = monitor.work_area();
+    let scale = window.scale_factor().map_err(|error| error.to_string())?;
+    let size = window.outer_size().map_err(|error| error.to_string())?
+        .to_logical::<f64>(scale).to_physical(monitor.scale_factor());
+    let margin = (24.0 * monitor.scale_factor()).round() as u32;
+    window.set_position(position_in_corner(area.position, area.size, size, margin))
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn reset_mode_position(app: AppHandle) -> Result<(), String> {
+    let mut last = MODE_PLACEMENT.lock().map_err(|error| error.to_string())?;
+    let target = current_mode_window(&app, last.as_ref())?;
+    let monitor = match target.current_monitor().map_err(|error| error.to_string())? {
+        Some(monitor) => monitor,
+        None => target.primary_monitor().map_err(|error| error.to_string())?
+            .ok_or("找不到显示器")?,
+    };
+    place_mode_in_corner(&target, &monitor)?;
+    // 同步更新共享定位点，隐藏和切换模式时都接续重置后的位置。
+    *last = Some(capture_mode_placement(&target, None)?);
+    Ok(())
+}
+
+#[cfg(test)]
+mod mode_position_tests {
+    use super::{position_at_anchor, position_in_corner};
+    use tauri::{PhysicalPosition, PhysicalSize};
+
+    #[test]
+    fn all_modes_keep_the_same_center() {
+        let anchor = PhysicalPosition::new(800, 500);
+        for size in [PhysicalSize::new(160, 160), PhysicalSize::new(312, 145), PhysicalSize::new(360, 300)] {
+            let position = position_at_anchor(anchor, size, None);
+            assert_eq!(position.x + (size.width / 2) as i32, anchor.x);
+            assert_eq!(position.y + (size.height / 2) as i32, anchor.y);
+        }
+    }
+
+    #[test]
+    fn edge_switches_return_to_the_original_position() {
+        let anchor = PhysicalPosition::new(1840, 960);
+        let area = Some((PhysicalPosition::new(0, 0), PhysicalSize::new(1920, 1040)));
+        let small = PhysicalSize::new(160, 160);
+        let original = position_at_anchor(anchor, small, area);
+        assert_eq!(position_at_anchor(anchor, PhysicalSize::new(360, 300), area), PhysicalPosition::new(1560, 740));
+        assert_eq!(position_at_anchor(anchor, small, area), original);
+    }
+
+    #[test]
+    fn negative_monitors_and_oversized_windows_stay_visible() {
+        let area = Some((PhysicalPosition::new(-1920, -1200), PhysicalSize::new(1920, 1160)));
+        let anchor = PhysicalPosition::new(-1900, -1190);
+        assert_eq!(position_at_anchor(anchor, PhysicalSize::new(540, 450), area), PhysicalPosition::new(-1920, -1200));
+        assert_eq!(position_at_anchor(anchor, PhysicalSize::new(2400, 1600), area), PhysicalPosition::new(-1920, -1200));
+    }
+
+    #[test]
+    fn reset_uses_work_area_corner_and_keeps_oversized_windows_visible() {
+        let origin = PhysicalPosition::new(-1920, -1200);
+        let area = PhysicalSize::new(1920, 1160);
+        let position = position_in_corner(origin, area, PhysicalSize::new(360, 300), 36);
+        assert_eq!(position, PhysicalPosition::new(-396, -376));
+        assert_eq!(position_in_corner(origin, area, PhysicalSize::new(2400, 1600), 36), origin);
+    }
+}
 
 fn update_mode_visibility(app: &AppHandle, mode: &str, visible: bool) -> Result<(), String> {
-    if !["main", "keyboard", "yierbubu"].contains(&mode) {
+    if !DESKTOP_MODES.contains(&mode) {
         return Err("未知的显示模式".into());
     }
-    let _guard = MODE_VISIBILITY_LOCK.lock().map_err(|error| error.to_string())?;
+    let mut last = MODE_PLACEMENT.lock().map_err(|error| error.to_string())?;
     let target = app.get_webview_window(mode).ok_or("找不到显示窗口")?;
+    set_mode_window_visibility(app, &target, visible, &mut last)
+}
+
+fn set_mode_window_visibility(
+    app: &AppHandle,
+    target: &tauri::WebviewWindow,
+    visible: bool,
+    last: &mut Option<ModePlacement>,
+) -> Result<(), String> {
+    let mode = target.label();
     if visible {
-        for other in ["main", "keyboard", "yierbubu"] {
+        let mut anchor = None;
+        if !target.is_visible().map_err(|error| error.to_string())? {
+            // 先隐藏旧模式再开启新模式时，仍接续最后一次显示的位置。
+            let source = visible_mode_window(app)?
+                .or_else(|| last.as_ref().and_then(|state| app.get_webview_window(&state.mode)));
+            if let Some(source) = source {
+                let placement = capture_mode_placement(&source, last.as_ref())?;
+                let monitor = source.current_monitor().map_err(|error| error.to_string())?;
+                let mut size = target.outer_size().map_err(|error| error.to_string())?;
+                if let Some(monitor) = &monitor {
+                    // 跨屏时按目标屏幕的缩放比例计算物理尺寸，避免高 DPI 屏幕上的偏移。
+                    let scale = target.scale_factor().map_err(|error| error.to_string())?;
+                    size = size.to_logical::<f64>(scale).to_physical(monitor.scale_factor());
+                }
+                let area = monitor.as_ref().map(|monitor| {
+                    let area = monitor.work_area();
+                    (area.position, area.size)
+                });
+                target.set_position(position_at_anchor(placement.anchor, size, area))
+                    .map_err(|error| error.to_string())?;
+                anchor = Some(placement.anchor);
+            }
+        }
+        for other in DESKTOP_MODES {
             if other == mode { continue; }
             if let Some(window) = app.get_webview_window(other) {
                 window.hide().map_err(|error| error.to_string())?;
-                if other != "main" {
-                    let _ = app.emit_to("settings", &format!("{other}-visibility-changed"), false);
+                let _ = app.emit_to("settings", &format!("{other}-visibility-changed"), false);
+            }
+            if other == "main" {
+                for label in ["speech", "countdown"] {
+                    if let Some(window) = app.get_webview_window(label) { let _ = window.hide(); }
                 }
             }
-            let auxiliary: &[&str] = match other {
-                "main" => &["menu", "speech", "countdown"],
-                "yierbubu" => &["yierbubu-menu"],
-                _ => &[],
-            };
-            for label in auxiliary {
+        }
+        if let Some(menu) = app.get_webview_window("menu") { let _ = menu.hide(); }
+        target.show().map_err(|error| error.to_string())?;
+        let mut placement = capture_mode_placement(target, last.as_ref())?;
+        if let Some(anchor) = anchor { placement.anchor = anchor; }
+        *last = Some(placement);
+    } else {
+        if target.is_visible().map_err(|error| error.to_string())? {
+            *last = Some(capture_mode_placement(target, last.as_ref())?);
+        }
+        target.hide().map_err(|error| error.to_string())?;
+        if mode == "main" {
+            for label in ["speech", "countdown"] {
                 if let Some(window) = app.get_webview_window(label) { let _ = window.hide(); }
             }
         }
-        target.show().map_err(|error| error.to_string())?;
-    } else {
-        target.hide().map_err(|error| error.to_string())?;
-        if mode == "yierbubu" {
-            if let Some(menu) = app.get_webview_window("yierbubu-menu") { let _ = menu.hide(); }
-        }
+        if let Some(menu) = app.get_webview_window("menu") { let _ = menu.hide(); }
     }
-    if mode != "main" {
-        let _ = app.emit_to("settings", &format!("{mode}-visibility-changed"), visible);
+    let _ = app.emit_to("settings", &format!("{mode}-visibility-changed"), visible);
+    Ok(())
+}
+
+fn toggle_current_mode(app: &AppHandle) -> Result<(), String> {
+    let (window, visible) = {
+        let mut last = MODE_PLACEMENT.lock().map_err(|error| error.to_string())?;
+        let window = current_mode_window(app, last.as_ref())?;
+        let visible = !window.is_visible().map_err(|error| error.to_string())?;
+        set_mode_window_visibility(app, &window, visible, &mut last)?;
+        (window, visible)
+    };
+    if visible {
+        match window.label() {
+            "main" => { let _ = window.set_focus(); }
+            "yierbubu" => { let _ = app.emit_to("yierbubu", "pet-show", ()); }
+            _ => {}
+        }
     }
     Ok(())
 }
 
-fn toggle_mode(app: &AppHandle, mode: &str) {
-    if let Some(window) = app.get_webview_window(mode) {
-        let visible = !window.is_visible().unwrap_or(false);
-        if update_mode_visibility(app, mode, visible).is_ok() && visible && mode == "main" {
-            let _ = window.set_focus();
-        }
-        if visible && mode == "yierbubu" {
-            let _ = app.emit_to("yierbubu", "pet-show", ());
-        }
-    }
+fn open_current_mode_settings(app: &AppHandle) -> Result<(), String> {
+    let event = {
+        let last = MODE_PLACEMENT.lock().map_err(|error| error.to_string())?;
+        let window = current_mode_window(app, last.as_ref())?;
+        format!("{}-open-settings", window.label())
+    };
+    app.emit_to("settings", &event, ()).map_err(|error| error.to_string())
 }
 
 #[tauri::command]
@@ -358,41 +637,27 @@ fn set_mode_visible(app: AppHandle, mode: String, visible: bool) -> Result<(), S
 }
 
 /// 创建系统托盘图标：
-/// - 左键点击 → 切换桌宠显隐
-/// - 右键菜单 → 显示/隐藏、退出（桌宠隐藏后仍可通过它操作）
+/// 左键切换当前模式显隐，右键提供显示 / 隐藏、设置和退出。
 fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let toggle_i = MenuItem::with_id(app, "toggle", "显示 / 隐藏", true, None::<&str>)?;
-    let keyboard_i = MenuItem::with_id(app, "keyboard", "显示 / 隐藏键鼠", true, None::<&str>)?;
-    let keyboard_settings_i = MenuItem::with_id(app, "keyboard-settings", "键鼠设置", true, None::<&str>)?;
-    let yierbubu_i = MenuItem::with_id(app, "yierbubu", "显示 / 隐藏一二布布", true, None::<&str>)?;
-    let yierbubu_settings_i = MenuItem::with_id(app, "yierbubu-settings", "一二布布设置", true, None::<&str>)?;
-    let yierbubu_input_i = MenuItem::with_id(app, "yierbubu-input", "暂停 / 恢复一二布布响应", true, None::<&str>)?;
-    let yierbubu_through_i = MenuItem::with_id(app, "yierbubu-through", "切换一二布布穿透", true, None::<&str>)?;
-    let yierbubu_reset_i = MenuItem::with_id(app, "yierbubu-reset", "重置一二布布位置", true, None::<&str>)?;
-    let yierbubu_exit_i = MenuItem::with_id(app, "yierbubu-exit", "一二布布下班", true, None::<&str>)?;
+    let settings_i = MenuItem::with_id(app, "settings", "设置", true, None::<&str>)?;
     let quit_i = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
-    let sep = PredefinedMenuItem::separator(app)?;
-    let menu = Menu::with_items(app, &[&toggle_i, &keyboard_i, &keyboard_settings_i, &yierbubu_i, &yierbubu_settings_i, &yierbubu_input_i, &yierbubu_through_i, &yierbubu_reset_i, &yierbubu_exit_i, &sep, &quit_i])?;
+    let menu = Menu::with_items(app, &[&toggle_i, &settings_i, &quit_i])?;
 
     let mut builder = TrayIconBuilder::with_id("main-tray")
         .tooltip("oneno 桌宠")
         .menu(&menu)
         .show_menu_on_left_click(false)
-        .on_menu_event(|app, event| match event.id.as_ref() {
-            "toggle" => toggle_mode(app, "main"),
-            "keyboard" => toggle_mode(app, "keyboard"),
-            "keyboard-settings" => {
-                let _ = app.emit_to("settings", "keyboard-open-settings", ());
-            },
-            "yierbubu" => toggle_mode(app, "yierbubu"),
-            "yierbubu-settings" => {
-                let _ = app.emit_to("settings", "yierbubu-open-settings", ());
-            },
-            "yierbubu-input" | "yierbubu-through" | "yierbubu-reset" | "yierbubu-exit" => {
-                let _ = app.emit_to("yierbubu", "yierbubu-tray-action", event.id.as_ref());
-            },
-            "quit" => app.exit(0),
-            _ => {}
+        .on_menu_event(|app, event| {
+            let result = match event.id.as_ref() {
+                "toggle" => toggle_current_mode(app),
+                "settings" => open_current_mode_settings(app),
+                "quit" => { app.exit(0); Ok(()) }
+                _ => Ok(()),
+            };
+            if let Err(error) = result {
+                eprintln!("托盘操作失败: {error}");
+            }
         })
         .on_tray_icon_event(|tray, event| {
             if let TrayIconEvent::Click {
@@ -401,7 +666,9 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
                 ..
             } = event
             {
-                toggle_mode(tray.app_handle(), "main");
+                if let Err(error) = toggle_current_mode(tray.app_handle()) {
+                    eprintln!("切换桌宠显隐失败: {error}");
+                }
             }
         });
 
@@ -490,7 +757,9 @@ fn focus_existing_pet(app: &AppHandle) {
         let _ = window.set_focus();
     }
     #[cfg(windows)]
-    if let Some(w) = app.get_webview_window("main") {
+    if let Some(w) = app.get_webview_window("main").filter(|_| {
+        get_desktop_options(app.clone()).is_ok_and(|options| options.always_on_top)
+    }) {
         if let Err(e) = topmost::raise(&w) {
             eprintln!("单实例：提升桌宠窗口层级失败: {e}");
         }
@@ -634,16 +903,17 @@ pub fn run() {
         // 前端没有（也不需要）relaunch 可调。
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
+            let config = read_config(app.handle()).unwrap_or_else(|error| {
+                eprintln!("读取桌面配置失败: {error}");
+                None
+            }).unwrap_or(Value::Null);
+            if let Err(error) = apply_desktop_options(app.handle(), DesktopOptions::from_config(&config)) {
+                eprintln!("应用桌面选项失败: {error}");
+            }
             #[cfg(windows)]
             {
                 // 在原生启动阶段恢复权限，避免前端尚未加载或报错时 F12 无效。
-                let enabled = load_config(app.handle().clone())
-                    .unwrap_or_else(|error| {
-                        eprintln!("读取开发者工具配置失败: {error}");
-                        None
-                    })
-                    .and_then(|config| config["allowDevTools"].as_bool())
-                    .unwrap_or(false);
+                let enabled = config["allowDevTools"].as_bool().unwrap_or(false);
                 app.manage(DevtoolsState {
                     enabled: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(enabled)),
                     ..Default::default()
@@ -661,12 +931,8 @@ pub fn run() {
                 let _ = handle.emit_to("yierbubu", "desktop-input", &event);
             });
             if let Some(window) = app.get_webview_window("keyboard") {
-                if let (Ok(Some(monitor)), Ok(size)) = (window.primary_monitor(), window.outer_size()) {
-                    let area = monitor.work_area();
-                    let margin = (24.0 * monitor.scale_factor()).round() as i32;
-                    let x = area.position.x + (area.size.width as i32 - size.width as i32 - margin).max(0);
-                    let y = area.position.y + (area.size.height as i32 - size.height as i32 - margin).max(0);
-                    let _ = window.set_position(tauri::PhysicalPosition::new(x, y));
+                if let Ok(Some(monitor)) = window.primary_monitor() {
+                    let _ = place_mode_in_corner(&window, &monitor);
                 }
             }
             build_tray(app.handle())?;
@@ -675,8 +941,11 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             quit,
             set_mode_visible,
+            reset_mode_position,
             load_config,
             save_config,
+            get_desktop_options,
+            set_desktop_options,
             list_custom_assets,
             add_custom_asset,
             remove_custom_asset,

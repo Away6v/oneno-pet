@@ -1,6 +1,9 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { getDesktopOptions, setDesktopOptions, watchDesktopOptions, type DesktopOptions } from "./core/desktopOptions";
 import { resetKeyboardControls, setupKeyboardControls } from "./keyboard/controls";
-import { setupYierbubuControls } from "./yierbubu/controls";
+import { syncRange } from "./settings/range";
+import { setupSettingsNavigation } from "./settings/navigation";
+import { resetYierbubuControls, setupYierbubuControls } from "./yierbubu/controls";
 import { invoke } from "@tauri-apps/api/core";
 import { getVersion } from "@tauri-apps/api/app";
 import { open } from "@tauri-apps/plugin-dialog";
@@ -33,11 +36,8 @@ import {
   DEFAULT_CHATTER_PHRASES,
   CHATTER_PHRASE_MAX,
   CHATTER_PHRASES_MAX,
-  CHARACTER_NAMES,
-  CHARACTER_DESC,
   AUTHORS,
   RELEASE_PAGE_URL,
-  SLOGAN,
   REMINDER_INTERVAL_BOUNDS,
   REMINDER_KINDS,
   REMINDER_META,
@@ -62,12 +62,6 @@ const UNIT_MS: Record<IntervalUnit, number> = {
   s: 1000,
   m: 60_000,
   h: 3_600_000,
-};
-/** 动作模式 → 中文标签（总览页展示用） */
-const BEHAVIOR_MODE_LABEL: Record<BehaviorMode, string> = {
-  single: "单一动作",
-  random: "随机轮播",
-  sequential: "顺序轮播",
 };
 /** 每个单位下数值输入的整数上下限（均落在全局 1s~24h 范围内） */
 const UNIT_BOUNDS: Record<IntervalUnit, { min: number; max: number }> = {
@@ -119,8 +113,6 @@ function applyUnitSeg(id: string, unit: IntervalUnit): void {
 }
 
 const win = getCurrentWindow();
-const BASE_HINT =
-  "支持 jpg / png / webp / gif / svg，仅保存在本机；上传会归入当前所选类型（“全部”时默认「待机」）。";
 
 let config: AppConfig;
 let assetFilter: FilterKey = "all";
@@ -142,26 +134,17 @@ async function main(): Promise<void> {
   setHiddenBuiltins(config.hiddenBuiltins);
 
   setupWindowControls();
-  setupNav();
+  document.addEventListener("input", ({ target }) => {
+    if (target instanceof HTMLInputElement && target.type === "range") syncRange(target);
+  });
+  await setupSettingsNavigation(flashSaved);
   await setupKeyboardControls();
   await setupYierbubuControls();
-  await win.listen("keyboard-open-settings", async () => {
-    await win.show();
-    await win.unminimize();
-    await win.setFocus();
-    byId<HTMLButtonElement>("nav").querySelector<HTMLButtonElement>('[data-panel="keyboard"]')?.click();
-  });
-  await win.listen("yierbubu-open-settings", async () => {
-    await win.show();
-    await win.unminimize();
-    await win.setFocus();
-    byId<HTMLButtonElement>("nav").querySelector<HTMLButtonElement>('[data-panel="yierbubu"]')?.click();
-  });
   setStatic();
   bindActiveCharacter();
   bindAppearance();
   bindAssetPickers();
-  bindDesktopOptions();
+  await bindDesktopOptions();
   bindBehavior();
   bindAutostart();
   bindDevtools();
@@ -173,12 +156,13 @@ async function main(): Promise<void> {
   await onConfigChanged((next) => {
     config = next;
     syncControls();
+    applyTheme();
   });
 
   syncControls();
   await setVersion();
   await initAutostart();
-  await refreshOverview();
+  await refreshBrandAvatar();
   await renderAvatarPicker();
   await renderSinglePicker();
   await renderGrid();
@@ -237,20 +221,22 @@ function categoryLabel(cat: AssetCategory): string {
 }
 
 /** 保存到本地并广播给桌宠窗口（即时生效），随后提示已保存 */
-async function persist(): Promise<void> {
+async function persist(): Promise<boolean> {
   config.revision += 1;
   try {
     await saveConfig(config);
     await emitConfigChanged(config);
     flashSaved();
+    return true;
   } catch (error) {
     config.revision = Math.max(0, config.revision - 1);
     flashSaved("保存失败，请重试", false);
     console.error("设置保存失败:", error);
+    return false;
   }
 }
 
-/** 底部状态区短暂提示 */
+/** 保存状态短暂提示 */
 function flashSaved(msg = "已保存 ✓", ok = true): void {
   const status = document.getElementById("opt-status");
   if (!status) return;
@@ -292,51 +278,18 @@ function setupWindowControls(): void {
   void win.onResized(() => void syncMaxState());
 }
 
-// ── 导航 / 静态信息 / 总览 ────────────────────
-function setupNav(): void {
-  const nav = byId("nav");
-  const items = Array.from(
-    nav.querySelectorAll<HTMLButtonElement>(".nav-item"),
-  );
-  const panels = Array.from(document.querySelectorAll<HTMLElement>(".panel"));
-  nav.addEventListener("click", (e) => {
-    const btn = (e.target as HTMLElement).closest(
-      ".nav-item",
-    ) as HTMLButtonElement | null;
-    if (!btn) return;
-    const key = btn.dataset.panel;
-    items.forEach((i) => i.classList.toggle("is-active", i === btn));
-    panels.forEach((p) =>
-      p.classList.toggle("is-active", p.dataset.panel === key),
-    );
-    // 切回总览时重新回填，保证素材数 / 桌宠状态显示的是最新值
-    if (key === "overview") void refreshOverview();
-  });
-}
-
-/** 回填静态文案：总览标语 / 关于页作者（均取自 types.ts 常量，避免 html 里硬编码后漂移）；版本号见 setVersion() */
+// ── 静态信息 ──────────────────────────────
+/** 回填作者信息。 */
 function setStatic(): void {
-  setText("ov-slogan", SLOGAN);
   setText("about-author-character", AUTHORS.character);
   setText("about-author-program", AUTHORS.program);
 }
 
-/** 刷新总览页与顶部/关于头像（跟随当前人物与其选定头像），并回填简历式信息行 */
-async function refreshOverview(): Promise<void> {
-  const c = config.activeCharacter;
-  setText("ov-name", CHARACTER_NAMES[c]);
-  setText("ov-desc", CHARACTER_DESC[c]);
-  const src = await getAvatarSrc(c, config.avatarIds[c]);
-  setImg("ov-avatar", src);
+/** 品牌头像跟随动画桌宠的当前人物。 */
+async function refreshBrandAvatar(): Promise<void> {
+  const src = await getAvatarSrc(config.activeCharacter, config.avatarIds[config.activeCharacter]);
   setImg("brand-avatar", src);
   setImg("about-avatar", src);
-
-  // 信息行：当前人物的素材数 + 桌宠当前状态
-  const items = await listAllForCharacter(c);
-  setText("ov-assets", `${items.length} 个`);
-  setText("ov-mode", BEHAVIOR_MODE_LABEL[config.behaviorMode]);
-  setText("ov-size", `${config.petSize} px`);
-  setText("ov-opacity", `${Math.round(config.petOpacity * 100)}%`);
 }
 
 /** 更新头像预览，完整素材列表在弹框中浏览 */
@@ -355,13 +308,13 @@ async function renderAvatarPicker(): Promise<void> {
   trigger.disabled = items.length === 0;
 }
 
-/** 选定当前人物头像并即时生效（右键菜单 / 总览随之更新） */
+/** 选定当前人物头像并即时生效（右键菜单和品牌头像随之更新） */
 async function selectAvatar(id: string): Promise<void> {
   const c = config.activeCharacter;
   if (config.avatarIds[c] === id) return;
   config.avatarIds[c] = id;
   await persist();
-  await refreshOverview();
+  await refreshBrandAvatar();
   await renderAvatarPicker();
 }
 
@@ -470,11 +423,11 @@ function syncControls(): void {
     .forEach((r) => (r.checked = r.value === config.activeCharacter));
   setAssetChar(config.activeCharacter);
 
-  byId<HTMLInputElement>("opt-size").value = String(config.petSize);
+  syncRange(byId<HTMLInputElement>("opt-size"), config.petSize);
   setText("opt-size-val", String(config.petSize));
 
   const pct = Math.round(config.petOpacity * 100);
-  byId<HTMLInputElement>("opt-opacity").value = String(pct);
+  syncRange(byId<HTMLInputElement>("opt-opacity"), pct);
   setText("opt-opacity-val", `${pct}%`);
 
   applyBehaviorMode(config.behaviorMode);
@@ -501,10 +454,6 @@ function syncControls(): void {
   ) as HTMLInputElement | null;
   if (autoUpdate) autoUpdate.checked = config.autoCheckUpdate;
 
-  const locked = document.getElementById("opt-locked") as HTMLInputElement | null;
-  if (locked) locked.checked = config.desktop.locked;
-  const clickThrough = document.getElementById("opt-click-through") as HTMLInputElement | null;
-  if (clickThrough) clickThrough.checked = config.desktop.clickThrough;
   document.querySelectorAll<HTMLInputElement>("[data-menu-item]").forEach((input) => {
     const item = input.dataset.menuItem as keyof AppConfig["rightClickMenu"] | undefined;
     if (item) input.checked = config.rightClickMenu[item];
@@ -546,12 +495,30 @@ function syncControls(): void {
   }
 }
 
-function bindDesktopOptions(): void {
-  ["opt-locked", "opt-click-through"].forEach((id) => {
-    byId<HTMLInputElement>(id).addEventListener("change", () => {
-      config.desktop.locked = byId<HTMLInputElement>("opt-locked").checked;
-      config.desktop.clickThrough = byId<HTMLInputElement>("opt-click-through").checked;
-      void persist();
+async function bindDesktopOptions(): Promise<void> {
+  const controls = [
+    [byId<HTMLInputElement>("opt-locked"), "locked"],
+    [byId<HTMLInputElement>("opt-click-through"), "clickThrough"],
+    [byId<HTMLInputElement>("opt-always-on-top"), "alwaysOnTop"],
+    [byId<HTMLInputElement>("opt-show-area"), "showArea"],
+  ] as const;
+  const apply = (options: DesktopOptions) => {
+    controls.forEach(([input, key]) => { input.checked = options[key]; });
+  };
+  controls.forEach(([input, key]) => {
+    input.addEventListener("change", async () => {
+      controls.forEach(([control]) => { control.disabled = true; });
+      try {
+        apply(await setDesktopOptions({ [key]: input.checked }));
+        flashSaved();
+      } catch {
+        input.checked = !input.checked;
+        const options = await getDesktopOptions().catch(() => undefined);
+        if (options) apply(options);
+        flashSaved("保存失败，请重试", false);
+      } finally {
+        controls.forEach(([control]) => { control.disabled = false; });
+      }
     });
   });
   byId("theme-mode").addEventListener("click", (event) => {
@@ -570,6 +537,7 @@ function bindDesktopOptions(): void {
       void persist();
     });
   });
+  await watchDesktopOptions(apply);
 }
 
 // ── 外观：人物切换 / 大小 / 透明度 ────────────
@@ -584,7 +552,7 @@ function bindActiveCharacter(): void {
       // 素材库默认跟随当前人物
       setAssetChar(config.activeCharacter);
       await persist();
-      await refreshOverview();
+      await refreshBrandAvatar();
       await renderAvatarPicker();
       await renderSinglePicker();
       await renderGrid();
@@ -608,14 +576,14 @@ function bindAppearance(): void {
       20,
       200,
     );
-    size.value = String(config.petSize);
+    syncRange(size, config.petSize);
     setText("opt-size-val", String(config.petSize));
     await persist();
   });
   opacity.addEventListener("change", async () => {
     const pct = clampNum(Math.round(Number(opacity.value) || 100), 30, 100);
     config.petOpacity = pct / 100;
-    opacity.value = String(pct);
+    syncRange(opacity, pct);
     setText("opt-opacity-val", `${pct}%`);
     await persist();
   });
@@ -1270,7 +1238,7 @@ function setAssetChar(character: CharacterKey): void {
 function bindAssetControls(): void {
   const uploadBtn = byId<HTMLButtonElement>("btn-upload");
   const filter = byId("asset-filter");
-  setText("asset-hint", BASE_HINT);
+  setText("asset-hint", "");
 
   // 仅切换素材库视图，不改变当前活动人物
   document
@@ -1485,7 +1453,7 @@ async function deleteAsset(
       "asset-hint",
       `「${categoryLabel(item.category)}」至少保留一个素材，无法删除最后一个`,
     );
-    window.setTimeout(() => setText("asset-hint", BASE_HINT), 2600);
+    window.setTimeout(() => setText("asset-hint", ""), 2600);
     return;
   }
 
@@ -1509,7 +1477,7 @@ async function deleteAsset(
   if (character === config.activeCharacter) {
     await renderAvatarPicker();
     await renderSinglePicker();
-    if (avatarReset) await refreshOverview();
+    if (avatarReset) await refreshBrandAvatar();
   }
   await emitAssetsChanged(character); // 自定义删除需刷新桌宠缓存；内置隐藏亦触发重载（幂等）
 }
@@ -1531,7 +1499,7 @@ async function deleteSelected(character: CharacterKey): Promise<void> {
   if (emptied.length > 0) {
     const names = emptied.map(categoryLabel).join("、");
     setText("asset-hint", `「${names}」至少保留一个素材，无法删除全部`);
-    window.setTimeout(() => setText("asset-hint", BASE_HINT), 2600);
+    window.setTimeout(() => setText("asset-hint", ""), 2600);
     return;
   }
   let avatarReset = false;
@@ -1556,7 +1524,7 @@ async function deleteSelected(character: CharacterKey): Promise<void> {
   if (character === config.activeCharacter) {
     await renderAvatarPicker();
     await renderSinglePicker();
-    if (avatarReset) await refreshOverview();
+    if (avatarReset) await refreshBrandAvatar();
   }
   await emitAssetsChanged(character);
 }
@@ -1578,37 +1546,50 @@ async function doUpload(
     await renderGrid();
     await emitAssetsChanged(character);
     setText("asset-hint", `已添加到「${categoryLabel(category)}」 ✓`);
-    window.setTimeout(() => setText("asset-hint", BASE_HINT), 2600);
+    window.setTimeout(() => setText("asset-hint", ""), 2600);
   } catch (e) {
     console.error(e);
     setText("asset-hint", `上传失败：${String(e)}`);
   }
 }
 
-// ── 底部：恢复默认 ────────────────────────────
+// ── 常规：恢复默认 ────────────────────────────
 function bindReset(): void {
-  byId<HTMLButtonElement>("btn-reset").addEventListener("click", async () => {
-    // 恢复出厂默认；保留桌宠当前摆放位置与开机自启。avatarIds / hiddenBuiltins 新建对象，避免共享 DEFAULT_CONFIG 引用
-    config = {
-      ...DEFAULT_CONFIG,
-      petPosition: config.petPosition,
-      avatarIds: { yier: null, bubu: null },
-      hiddenBuiltins: { yier: [], bubu: [] },
-      singleActionIds: { yier: null, bubu: null },
-      chatterPhrases: [...DEFAULT_CHATTER_PHRASES], // 深重建，避免与 DEFAULT_CONFIG.chatterPhrases 共享引用
-      autostart: config.autostart,
-      reminders: makeDefaultReminders(), // 深重建，避免与 DEFAULT_CONFIG.reminders 共享引用
-    };
-    await resetKeyboardControls();
-    setHiddenBuiltins(config.hiddenBuiltins); // 清空隐藏 → 内置素材恢复显示
-    syncControls();
-    await refreshOverview();
-    await renderAvatarPicker();
-    await renderSinglePicker();
-    await persist();
-    await renderGrid();
-    await emitAssetsChanged(config.activeCharacter); // 通知桌宠重载，复原被隐藏的内置造型
-    flashSaved("已恢复默认设置");
+  const button = byId<HTMLButtonElement>("btn-reset");
+  button.addEventListener("click", async () => {
+    button.disabled = true;
+    try {
+      // 保留摆放位置、自启和修订号，各可变字段独立重建。
+      config = {
+        ...DEFAULT_CONFIG,
+        revision: config.revision,
+        petPosition: config.petPosition,
+        avatarIds: { yier: null, bubu: null },
+        hiddenBuiltins: { yier: [], bubu: [] },
+        singleActionIds: { yier: null, bubu: null },
+        rightClickMenu: { ...DEFAULT_CONFIG.rightClickMenu },
+        chatterPhrases: [...DEFAULT_CHATTER_PHRASES],
+        autostart: config.autostart,
+        reminders: makeDefaultReminders(),
+      };
+      await resetKeyboardControls();
+      await resetYierbubuControls();
+      await setDesktopOptions({ locked: false, clickThrough: false, alwaysOnTop: true, showArea: false });
+      applyTheme();
+      setHiddenBuiltins(config.hiddenBuiltins);
+      syncControls();
+      await refreshBrandAvatar();
+      await renderAvatarPicker();
+      await renderSinglePicker();
+      if (!(await persist())) return;
+      await renderGrid();
+      await emitAssetsChanged(config.activeCharacter);
+      flashSaved("已恢复默认设置");
+    } catch {
+      flashSaved("恢复未完成，请重试", false);
+    } finally {
+      button.disabled = false;
+    }
   });
 }
 

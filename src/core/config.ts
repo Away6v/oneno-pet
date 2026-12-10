@@ -38,7 +38,9 @@ export async function saveConfig(config: AppConfig): Promise<void> {
 
 /** 合并默认值并做基本校验 / 夹取 */
 export function normalize(raw: Partial<AppConfig>): AppConfig {
-  const cfg: AppConfig = { ...DEFAULT_CONFIG, ...raw };
+  // 公共桌面选项通过独立命令更新，不进入窗口各自的配置快照。
+  const { desktop: _desktop, ...modeConfig } = raw as Partial<AppConfig> & { desktop?: unknown };
+  const cfg: AppConfig = { ...DEFAULT_CONFIG, ...modeConfig };
   cfg.configVersion = 2;
   cfg.revision = Number.isFinite(Number(raw.revision)) ? Math.max(0, Math.floor(Number(raw.revision))) : 0;
   if (cfg.activeCharacter !== "yier" && cfg.activeCharacter !== "bubu") {
@@ -161,12 +163,6 @@ export function normalize(raw: Partial<AppConfig>): AppConfig {
   cfg.quietUntil = Number.isFinite(quietUntil) && quietUntil > 0 ? quietUntil : null;
   const theme = (raw as Record<string, unknown>).theme;
   cfg.theme = theme === "light" || theme === "dark" ? theme : "system";
-  const desktop = ((raw as Record<string, unknown>).desktop ?? {}) as Record<string, unknown>;
-  cfg.desktop = {
-    locked: Boolean(desktop.locked),
-    snapToEdge: Boolean(desktop.snapToEdge),
-    clickThrough: Boolean(desktop.clickThrough),
-  };
   // 旧版本的番茄钟字段不再写入新配置；旧的专注模式回落为陪伴模式。
   delete (cfg as AppConfig & { focus?: unknown }).focus;
 

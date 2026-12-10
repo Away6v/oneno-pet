@@ -1,12 +1,13 @@
 import { invoke } from "@tauri-apps/api/core";
-import { getCurrentWindow, currentMonitor } from "@tauri-apps/api/window";
+import { emitTo } from "@tauri-apps/api/event";
+import { getCurrentWindow, availableMonitors, PhysicalPosition } from "@tauri-apps/api/window";
 import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { loadConfig, saveConfig } from "./core/config";
+import { setDesktopOptions, watchDesktopOptions, type DesktopOptions } from "./core/desktopOptions";
 import {
   onConfigChanged,
   onAssetsChanged,
   onCountdownState,
-  onMenuPrepare,
   emitCountdownToggle,
   emitCountdownQuery,
   emitConfigChanged,
@@ -17,38 +18,63 @@ import {
   refreshCustomAssets,
   setHiddenBuiltins,
 } from "./core/assetManager";
-import type { AppConfig, FanSide } from "./types";
+import { avatarUrl } from "./core/characters";
+import { layoutIds } from "./keyboard/keyboard-layout";
+import { loadKeyboardPreferences, updateKeyboardPreferences, type KeyboardPreferences } from "./keyboard/preferences";
+import { loadPreferences, updatePreferences } from "./yierbubu/preferences";
+import { EVENTS, type AppConfig, type FanSide, type MenuOpenPayload } from "./types";
 
 /**
- * 放射菜单项（数据驱动，支持任意层级）。
- * 带 children 即为可展开的父项：点击一级父项展开其二级项。
+ * 放射菜单项，一级父项可展开二级扇环。
  */
 interface RadialItem {
   id: string;
   label: string;
-  icon: string; // 内联 SVG 字符串
+  icon: string; // 图标的 SVG 内部图形
   danger?: boolean;
+  active?: boolean;
+  current?: boolean;
   action?: () => void | Promise<void>;
   children?: RadialItem[];
 }
 
-// —— 线性图标（stroke 用 currentColor，随节点 hover / 危险态变色）——
+// 空格键和箭头标记键盘面向的一侧，反向时一起翻转。
+const KEYBOARD_FACING_ICON =
+  '<rect x="3" y="3" width="18" height="10" rx="2.5"/>' +
+  '<path d="M7 6.5h.01m5 0h.01m5 0h.01M7.5 10h9M12 16.5V22m-3-3 3 3 3-3"/>';
+
+// 圆盘图标共用线宽和圆角，保留最容易辨认的轮廓。
 const ICONS = {
-  gear: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.1"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>',
-  power:
-    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/></svg>',
-  clock:
-    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.6"/><path d="M12 7.4V12l3.1 1.9"/></svg>',
-  moon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 15.5A8.7 8.7 0 0 1 8.5 4 8.7 8.7 0 1 0 20 15.5Z"/></svg>',
-  keyboard: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M5 9h.01M8 9h.01M11 9h.01M14 9h.01M17 9h.01M20 9h.01M5 12h.01M8 12h.01M11 12h.01M14 12h.01M17 12h.01M20 12h.01M7 15h10"/></svg>',
-  check: '<path d="M5 12.5 9.3 17 19 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>',
+  settings: '<path d="M4 8h3m6 0h7M4 16h7m6 0h3"/><circle cx="10" cy="8" r="3"/><circle cx="14" cy="16" r="3"/>',
+  desktop: '<rect x="3" y="4.5" width="18" height="13" rx="3"/><path d="M12 17.5v3m-4 0h8"/>',
+  exit: '<path d="M11 4H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4m0-8h10m-4-4 4 4-4 4"/>',
+  clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+  moon: '<path d="M20.3 14.4A8.5 8.5 0 0 1 9.6 3.7a8.5 8.5 0 1 0 10.7 10.7Z"/>',
+  keyboard: '<rect x="2.5" y="6" width="19" height="12" rx="3"/><path d="M6.5 10h.01m3.7 0h.01m3.6 0h.01m3.7 0h.01m-11 4h.01m3.5 0h7.5"/>',
+  layout: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M3 11h18m-12 0v8m6-8v8"/>',
+  projection: '<path d="M5 16h14l1.6 3a1 1 0 0 1-.9 1.5H4.3a1 1 0 0 1-.9-1.5L5 16Zm7-4V3.5M8.5 7 12 3.5 15.5 7"/>',
+  direction: '<rect x="2" y="7" width="13" height="10" rx="2.5"/><path d="M5.5 10.5h.01m3 0h.01m3 0h.01M5.5 14h6M20 4.5v15m-2.5-12.5L20 4.5 22.5 7m-5 10 2.5 2.5 2.5-2.5"/>',
+  directionNormal: KEYBOARD_FACING_ICON,
+  directionReverse: `<g transform="rotate(180 12 12)">${KEYBOARD_FACING_ICON}</g>`,
+  back: '<path d="M19 12H5m6-6-6 6 6 6"/>',
+  modes: '<path d="M4 8h15m-4-4 4 4-4 4M20 16H5m4-4-4 4 4 4"/>',
+  bear: '<path d="M5.6 8.7a3 3 0 1 1 4-4 10 10 0 0 1 4.8 0 3 3 0 1 1 4 4A8 8 0 0 1 20 13.4c0 4.1-3.3 7-8 7s-8-2.9-8-7a8 8 0 0 1 1.6-4.7Z"/><path d="M8.5 12h.01m7 0h.01M10 16q2 1.8 4 0"/>',
+  bears: '<path d="M11.5 6a2.5 2.5 0 0 1 3.7-2.6 6.5 6.5 0 0 1 2.4 0 2.5 2.5 0 0 1 3.7 2.8c.7 1 1 2 1 3.3 0 3-2.3 5.3-5.5 5.5"/><path d="M3.3 12a2.5 2.5 0 0 1 3.5-3.2 7.5 7.5 0 0 1 3.1 0 2.5 2.5 0 0 1 3.6 3.2c.7.8 1.1 2 1.1 3.3 0 3-2.5 5.2-6.2 5.2s-6.2-2.2-6.2-5.2c0-1.3.4-2.5 1.1-3.3Z"/><path d="M6.2 14.5h.01m4.4 0h.01m-3 2.6q.8.7 1.6 0m9.3-8h.01"/>',
+  hide: '<path d="M3 4l18 16M2.8 12c2.2-3.3 5.3-5 9.2-5s7 1.7 9.2 5a12 12 0 0 1-2.8 2.9M15 16.6c-.9.3-2 .4-3 .4-3.9 0-7-1.7-9.2-5"/>',
+  through: '<path d="M5 4v14l4-3 2.5 5.4 2.8-1.3-2.5-5.4 5.2-.5L5 4Zm14 0h1m0 4v1m0 4v1m0 4h-1"/>',
+  lock: '<rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/>',
+  pin: '<path transform="rotate(35 12 12)" d="M7 4h10m-8.2 0v6.3L6.5 13v2h11v-2l-2.3-2.7V4M12 15v6"/>',
+  area: '<rect x="4" y="4" width="16" height="16" rx="3" stroke-dasharray="3 2.5"/>',
+  reset: '<circle cx="12" cy="12" r="6.5"/><path d="M12 2.5V7m0 10v4.5M2.5 12H7m10 0h4.5M12 12h.01"/>',
+  pause: '<path d="M9 6v12m6-12v12" stroke-width="2.6"/>',
+  play: '<path d="M9 5.8a.6.6 0 0 0-.9.5v11.4a.6.6 0 0 0 .9.5l9-5.7a.6.6 0 0 0 0-1Z"/>',
+  check: '<path d="m5 12 4.5 4.5L19 7"/>',
 } as const;
 
-// —— 菜单定义（下班倒计时 / 设置 / 退出）——
+// —— 动画桌宠菜单 ——
 // 给任一项加 children 即成为可展开父项，点击会展开二级环（见 expand / collapseLevel2）。
 // ⚠️ 每个菜单项 id 必须唯一（含二级）——expand() 靠 id 匹配高亮父项/淡出其余项。
-const MENU: RadialItem[] = [
-  { id: "keyboard", label: "键鼠", icon: ICONS.keyboard, action: toggleKeyboard },
+const ANIMATED_PET_MENU: RadialItem[] = [
   { id: "quiet", label: "勿扰", icon: ICONS.moon, action: toggleQuietMode },
   {
     id: "countdown",
@@ -56,15 +82,15 @@ const MENU: RadialItem[] = [
     icon: ICONS.clock,
     action: toggleCountdown,
   },
-  {
-    id: "settings",
-    label: "设置",
-    icon: ICONS.gear,
-    action: openSettings,
-  },
 ];
+
+const MODE_OPTIONS = [
+  { mode: "main", label: "动画桌宠", icon: ICONS.bear },
+  { mode: "keyboard", label: "键鼠显示", icon: ICONS.keyboard },
+  { mode: "yierbubu", label: "互动桌宠", icon: ICONS.bears },
+] as const;
 // —— 几何参数（窗口 480×480，中心即头像圆心；菜单是绕头像的扇环带）——
-// 头像=圆心圆；一级项=相邻环形扇面拼成的扇形（留间隙）；二级项=更大半径的扇面，落在对应一级之外。
+// 各级都用扇形按钮；二级扇形在对应入口外侧展开。
 const CX = 240; // 窗口中心 X（头像圆心）
 const CY = 240; // 窗口中心 Y
 const L1_IN = 30; // 一级扇环内半径（头像半径 32，留约 3px 空隙）
@@ -72,8 +98,10 @@ const L1_OUT = 60; // 一级扇环外半径
 const L2_IN = 70; // 二级扇环内半径（落在一级之外，留约 6px 空隙）
 const L2_OUT = 100; // 二级扇环外半径
 const L1_SPAN = 30; // 一级每项角宽（度）
-const L1_GAP = 5; // 一级相邻项角间隙（度）：留一点缝，多项拼成扇形
+const L1_GAP = 5; // 一级相邻扇区的间隙（度）
+const FULL_RING_MIN = 5;
 const L2_SPAN = 24; // 二级每项角宽（度）
+const L2_THREE_ITEM_SPAN = 36; // 三项各占 36°，加两段间隔总计 120°
 const L2_GAP = 6; // 二级相邻项角间隙（度）
 const L1_ICON = 18; // 一级图标像素
 const L2_ICON = 16; // 二级图标像素
@@ -84,30 +112,118 @@ const L1_LEFT_DEG = 180; // 扇形朝左（默认）时的一级基准角
 const L1_RIGHT_DEG = 0; // 扇形朝右（贴近屏幕左缘时翻转）
 const STAGGER = 0.04; // 每项入场延迟（秒）
 const BLOOM_PULL = 0.34; // 绽放起点：扇面沿「原点 → 质心」方向回缩的比例（越大越像从中心弹射出来）
-const FAN_REACH = 130; // 扇形向一侧伸展的大致宽度（二级外半径 100 + 悬浮标签）；
-//                       与主窗口判断翻转用的阈值保持一致，两处口径不能各写一个数
+const FAN_REACH = 182; // 包含扇面、投影和悬浮标签的横向余量
+const RING_REACH = 152; // 圆环背向展开方向的一侧预留一级标签和外环尾部的空间
+const FAN_BACK_REACH = 96; // 扇形的末端子项可能绕到圆心另一侧
+const FAN_HEIGHT = 132; // 给二级标签和透明命中层留出上下余量
 
 const win = getCurrentWindow();
 let hasFocused = false; // 已获得过焦点：避免 show 后瞬时失焦误关
 let opened = false; // 当前是否展示中：每次 show 重放绽放动画
-let prepared = false; // 本次弹出是否已由主窗口预先定好朝向（正常路径恒为 true）
+let mode: MenuOpenPayload["mode"] = "main";
+let openVersion = 0;
 let current: AppConfig; // 最近一次配置（用于按当前角色 + 头像重绘）
+let desktop: DesktopOptions;
 let l1Side: FanSide = "left"; // 当前扇形朝向：默认朝左，靠屏幕左缘时翻向右
 let expandedId: string | null = null; // 当前展开的一级父项 id
+let level2Page: RadialItem | null = null;
 let countdownOn = false; // 下班倒计时面板当前是否打开（由主窗口广播，用于菜单项高亮）
 
 /** 朝向 → 一级基准角（度） */
 const sideDeg = (s: FanSide): number =>
   s === "right" ? L1_RIGHT_DEG : L1_LEFT_DEG;
 
-// —— id → 菜单项索引（点击委托靠 id 反查项；含二级叶子）——
 const itemById = new Map<string, RadialItem>();
-(function indexItems(items: RadialItem[]): void {
+function indexItems(items: RadialItem[]): void {
   for (const it of items) {
     itemById.set(it.id, it);
     if (it.children) indexItems(it.children);
   }
-})(MENU);
+}
+
+function deviceMenu(sourceMode: "keyboard" | "yierbubu"): RadialItem {
+  const isKeyboard = sourceMode === "keyboard";
+  const prefs = isKeyboard ? loadKeyboardPreferences() : loadPreferences();
+  const change = async (patch: Partial<KeyboardPreferences>) => {
+    await closeMenu();
+    await (isKeyboard ? updateKeyboardPreferences(patch) : updatePreferences(patch));
+  };
+  return {
+    id: "devices",
+    label: "键鼠",
+    icon: ICONS.keyboard,
+    children: [
+      {
+        id: "keyboard-layout",
+        label: "键盘布局",
+        icon: ICONS.layout,
+        children: layoutIds.map(id => ({
+          id: `layout-${id}`,
+          label: `${id} 键`,
+          icon: `<text x="12" y="12" fill="currentColor" stroke="none" font-size="${id.length === 3 ? 12 : 15}" font-weight="700" text-anchor="middle" dominant-baseline="central">${id}</text>`,
+          current: id === prefs.keyboardLayout,
+          action: () => change({ keyboardLayout: id }),
+        })),
+      },
+      { id: "input", label: "键鼠响应", icon: prefs.inputEnabled ? ICONS.pause : ICONS.play, active: prefs.inputEnabled, action: () => change({ inputEnabled: !prefs.inputEnabled }) },
+      { id: "key-projection", label: "按键投影", icon: ICONS.projection, active: prefs.keyProjection, action: () => change({ keyProjection: !prefs.keyProjection }) },
+      {
+        id: "device-direction",
+        label: "键鼠方向",
+        icon: ICONS.direction,
+        children: [false, true].map(reversed => ({
+          id: reversed ? "direction-reverse" : "direction-normal",
+          label: reversed ? "反向" : "正向",
+          icon: reversed ? ICONS.directionReverse : ICONS.directionNormal,
+          current: reversed === prefs.devicesFacePet,
+          action: () => change({ devicesFacePet: reversed }),
+        })),
+      },
+    ],
+  };
+}
+
+function menuItems(sourceMode: MenuOpenPayload["mode"]): RadialItem[] {
+  const items: RadialItem[] = [
+    { id: "settings", label: "设置", icon: ICONS.settings, action: openSettings },
+    { id: "top", label: "始终置顶", icon: ICONS.pin, active: desktop.alwaysOnTop, action: () => toggleDesktopOption("alwaysOnTop") },
+  ];
+  if (sourceMode === "main") {
+    items.push(...ANIMATED_PET_MENU.filter(({ id }) =>
+      (id === "quiet" || id === "countdown") && current.rightClickMenu[id],
+    ));
+  }
+  if (sourceMode === "yierbubu") {
+    items.push({ id: "exit", label: "下班", icon: ICONS.exit, action: startPetExit });
+  }
+
+  const submenus: RadialItem[] = [{
+    id: "modes",
+    label: "模式",
+    icon: ICONS.modes,
+    children: MODE_OPTIONS.map(({ mode: target, label, icon }) => ({
+      id: `mode-${target}`,
+      label,
+      icon,
+      current: target === sourceMode,
+      action: () => switchMode(target),
+    })),
+  }, {
+    id: "desktop",
+    label: "桌面",
+    icon: ICONS.desktop,
+    children: [
+      { id: "lock", label: "锁定位置", icon: ICONS.lock, active: desktop.locked, action: () => toggleDesktopOption("locked") },
+      { id: "through", label: "鼠标穿透", icon: ICONS.through, active: desktop.clickThrough, action: () => toggleDesktopOption("clickThrough") },
+      { id: "area", label: "区域显示", icon: ICONS.area, active: desktop.showArea, action: () => toggleDesktopOption("showArea") },
+      { id: "reset", label: "重置位置", icon: ICONS.reset, action: resetPosition },
+      { id: "hide", label: "隐藏", icon: ICONS.hide, action: hideMode },
+    ],
+  }];
+  if (sourceMode !== "main") submenus.push(deviceMenu(sourceMode));
+  items.splice(Math.floor(items.length / 2), 0, ...submenus);
+  return items;
+}
 
 // —— DOM 引用 ——
 function el<T extends HTMLElement = HTMLElement>(id: string): T {
@@ -153,25 +269,23 @@ function esc(s: string): string {
   );
 }
 
-// —— 把内联图标定位到扇面质心（正立；stroke=currentColor 随节点变色）——
-// 外层套一个 <g> 作动画载体：transform-origin 用 viewBox 绝对坐标（图标中心），
-// 于是图标能绕自身中心独立缩放 / 旋转 —— 直接对内层嵌套 <svg> 做 transform 会因它自建视口而取错参考框。
-function iconMarkup(svg: string, cx: number, cy: number, size: number): string {
+function iconSvg(shape: string, position = ""): string {
+  return `<svg ${position} viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${shape}</svg>`;
+}
+
+// 外层承担动效，图标始终以扇面质心为中心旋转。
+function iconMarkup(shape: string, cx: number, cy: number, size: number): string {
+  const x = (cx - size / 2).toFixed(2);
+  const y = (cy - size / 2).toFixed(2);
   return (
     `<g class="node-glyph" style="transform-origin:${cx.toFixed(1)}px ${cy.toFixed(1)}px">` +
-    svg.replace(
-      "<svg ",
-      `<svg x="${(cx - size / 2).toFixed(2)}" y="${(
-        cy -
-        size / 2
-      ).toFixed(2)}" width="${size}" height="${size}" `,
-    ) +
+    iconSvg(shape, `x="${x}" y="${y}" width="${size}" height="${size}"`) +
     `</g>`
   );
 }
 
-// —— 生成一个扇面节点（一级 / 二级通用）的 SVG <g> 标记 ——
-// deg1/deg2=扇面角度范围；level 决定内外半径与尺寸；ox/oy=绽放缩放原点
+// —— 生成一级或二级菜单项的 SVG 标记 ——
+// deg1/deg2 决定间隔和中心角，ox/oy 决定绽放原点
 // （一级从窗口中心绽放，二级从父项质心绽放）。
 function nodeMarkup(
   item: RadialItem,
@@ -184,36 +298,40 @@ function nodeMarkup(
 ): string {
   const rIn = level === 1 ? L1_IN : L2_IN;
   const rOut = level === 1 ? L1_OUT : L2_OUT;
+  const sector = sectorPath(rIn, rOut, deg1, deg2);
   const iconSize = level === 1 ? L1_ICON : L2_ICON;
   const mid = (deg1 + deg2) / 2;
-  const [icx, icy] = polarPt((rIn + rOut) / 2, mid); // 图标落在扇面质心
-  const [lx, ly] = polarPt(rOut + LABEL_OUT, mid); // 标签锚点浮于外弧之外
+  const [icx, icy] = polarPt((rIn + rOut) / 2, mid);
+  const [lx, ly] = polarPt(rOut + LABEL_OUT, mid);
   // 绽放起点：沿「绽放原点 → 扇面质心」方向回缩一段，让扇面从中心一侧弹射出来（比单纯缩放更有冲劲）
   const tx = (icx - ox) * -BLOOM_PULL;
   const ty = (icy - oy) * -BLOOM_PULL;
-  // 标签朝「远离圆心」的一侧铺开：文字是水平排版的，若一律居中，正左 / 正右那几项的标签
-  // 会沿径向压到扇面上（实测「下班倒计时」会压住 15px）。改用 text-anchor 让整段文字退到
-  // 扇面之外 —— 比单纯把 LABEL_OUT 推大干净得多，也不会挤进二级扇环的地盘。
+  // 左右标签向外展开，接近正上或正下的标签居中，避免文字偏在扇区一侧。
   const rad = (mid * Math.PI) / 180;
-  const anchor = Math.cos(rad) < 0 ? "end" : "start";
+  const horizontal = Math.cos(rad);
+  const anchor = Math.abs(horizontal) < 0.28 ? "middle" : horizontal < 0 ? "end" : "start";
   // 标签浮现时沿径向朝圆心回缩一点，做出「从扇面里滑出来」的手感
-  const ltx = -Math.cos(rad) * LABEL_SLIDE;
+  const ltx = -horizontal * LABEL_SLIDE;
   const lty = -Math.sin(rad) * LABEL_SLIDE;
   const hasChildren = !!(item.children && item.children.length);
   const cls =
     `node node--l${level}` +
     (item.danger ? " node--danger" : "") +
-    (hasChildren ? " node--parent" : "");
+    (hasChildren ? " node--parent" : "") +
+    (item.active || item.current ? " node--on" : "");
   return (
     `<g class="${cls}" data-id="${esc(item.id)}" data-mid="${mid.toFixed(2)}" ` +
-    `role="menuitem" aria-haspopup="${hasChildren ? "true" : "false"}" ` +
+    `role="${item.active === undefined ? "menuitem" : "menuitemcheckbox"}" tabindex="-1" aria-haspopup="${hasChildren ? "true" : "false"}" ` +
+    (item.active === undefined ? "" : `aria-checked="${item.active}" `) +
+    (hasChildren ? 'aria-expanded="false" ' : "") +
+    (item.current ? 'aria-current="true" aria-disabled="true" ' : "") +
     `aria-label="${esc(item.label)}" ` +
     `style="--delay:${delay.toFixed(3)}s;--tx:${tx.toFixed(1)}px;--ty:${ty.toFixed(
       1,
     )}px;transform-origin:${ox.toFixed(1)}px ${oy.toFixed(1)}px;">` +
-    // 扇面自己的 transform-origin 也要给：hover 外扩时绕同一原点，才与绽放方向一致
-    `<path class="node-sector" d="${sectorPath(rIn, rOut, deg1, deg2)}" ` +
+    `<path class="node-sector" d="${sector}" ` +
     `style="transform-origin:${ox.toFixed(1)}px ${oy.toFixed(1)}px"/>` +
+    `<path class="node-sector-hit" d="${sector}"/>` +
     iconMarkup(item.icon, icx, icy, iconSize) +
     `<text class="node-label" x="${lx.toFixed(2)}" y="${ly.toFixed(2)}" ` +
     `text-anchor="${anchor}" dominant-baseline="middle" ` +
@@ -243,20 +361,24 @@ function syncLabelHits(scope: ParentNode): void {
     hit.setAttribute("height", (b.height + LABEL_HIT_PAD * 2).toFixed(2));
   });
 }
-// —— 构建一级扇形（相邻扇面 + 间隙，整体居中于当前朝向）——
-function buildLevel1(): void {
+// —— 一级菜单按项目数量选择扇形或整圈 ——
+function buildLevel1(visibleItems = menuItems(mode)): void {
   const layer = layerEl();
   layer.querySelectorAll(".node--l1").forEach((n) => n.remove());
-  const visibleItems = MENU.filter((item) =>
-    item.id === "settings" || item.id === "keyboard" || current.rightClickMenu[item.id as keyof AppConfig["rightClickMenu"]],
-  );
+  itemById.clear();
+  indexItems(visibleItems);
   const n = visibleItems.length;
-  const total = n * L1_SPAN + (n - 1) * L1_GAP; // 扇形总角跨度
-  const start = sideDeg(l1Side) - total / 2; // 扇形整体居中于当前朝向
+  const fullRing = n >= FULL_RING_MIN;
+  const step = fullRing ? 360 / n : L1_SPAN + L1_GAP;
+  const span = step - L1_GAP;
+  const submenus = visibleItems.flatMap((item, index) => item.children?.length ? [index] : []);
+  const submenuCenter = (submenus[0] + submenus[submenus.length - 1]) / 2;
+  // 把可展开的入口放在屏幕余量较大的一侧，给外侧扇环留出空间。
+  const start = sideDeg(l1Side) - (fullRing ? submenuCenter * step + span / 2 : (n * step - L1_GAP) / 2);
   let html = "";
   visibleItems.forEach((item, i) => {
-    const d1 = start + i * (L1_SPAN + L1_GAP);
-    html += nodeMarkup(item, 1, d1, d1 + L1_SPAN, i * STAGGER, CX, CY);
+    const d1 = start + i * step;
+    html += nodeMarkup(item, 1, d1, d1 + span, i * STAGGER, CX, CY);
   });
   layer.insertAdjacentHTML("beforeend", html);
   applyCountdownActive(); // 节点刚被重建，重新套用「已开启」高亮
@@ -268,7 +390,7 @@ function buildLevel1(): void {
 function applyModeActive(): void {
   layerEl().querySelectorAll<SVGGElement>(".node--l1").forEach((node) => {
     const id = node.dataset.id;
-    node.classList.toggle("node--on", id === "quiet" && current?.appMode === "doNotDisturb");
+    if (id === "quiet") node.classList.toggle("node--on", current.appMode === "doNotDisturb");
   });
 }
 
@@ -278,25 +400,6 @@ function applyCountdownActive(): void {
     .querySelectorAll<SVGGElement>('.node--l1[data-id="countdown"]')
     .forEach((g) => g.classList.toggle("node--on", countdownOn));
 }
-// —— 兜底：按菜单窗口当前屏幕位置推断扇形朝向 ——
-// 正常路径由主窗口在 show 前预先告知（见 prepareMenu），此函数只在事件缺失时使用：
-// 它依赖窗口位置，而位置要等 show 才提交，故只能在下次弹出时生效，绝不能放在动画路径上。
-async function resolveFanSide(): Promise<FanSide> {
-  try {
-    const [pos, size, mon] = await Promise.all([
-      win.outerPosition(),
-      win.outerSize(),
-      currentMonitor(),
-    ]);
-    const centerX = pos.x + size.width / 2; // 头像（窗口中心）屏幕横坐标（物理像素）
-    const left = mon ? mon.position.x : 0;
-    const reach = size.width * (FAN_REACH / 480); // 按窗口实际宽度换算（FAN_REACH 是 480 逻辑宽下的值）
-    return centerX - reach < left ? "right" : "left";
-  } catch {
-    return "left";
-  }
-}
-
 // —— 把菜单归零到「完全收起」的初始态 ——
 // 窗口 hide 后立即调用：下次 show 的第一帧必须是全透明，否则会先闪出上一轮残留的扇面。
 // 归零期间挂 is-instant 关掉过渡 —— 窗口已不可见，不需要动画，也免得残留过渡在下次弹出时跳帧。
@@ -310,19 +413,56 @@ function resetAll(): void {
     .forEach((n) => n.classList.remove("is-shown", "is-dim", "is-active"));
 }
 
-// —— 窗口显示前的准备（由主窗口在 show 之前通过事件驱动）——
-// 朝向、扇面重建、状态归零全部在窗口可见之前完成，于是显示的第一帧就是最终布局，
-// 之后只剩纯动画 → 不再出现「闪一下再重新显示」。
-function prepareMenu(side: FanSide): void {
-  resetAll();
-  if (side !== l1Side) {
-    l1Side = side;
-    buildLevel1();
+/** 统一使用物理坐标，在光标所在显示器内安排扇面。 */
+async function showMenu(request: MenuOpenPayload): Promise<void> {
+  const version = ++openVersion;
+  const source = await WebviewWindow.getByLabel(request.mode);
+  if (!source) return;
+  const [origin, scale, monitors, size, menuScale] = await Promise.all([
+    source.innerPosition(), source.scaleFactor(), availableMonitors(), win.outerSize(), win.scaleFactor(),
+  ]);
+  let x = origin.x + request.x * scale;
+  let y = origin.y + request.y * scale;
+  const monitor = monitors.find(({ position, size }) =>
+    x >= position.x && x < position.x + size.width &&
+    y >= position.y && y < position.y + size.height,
+  );
+  const factor = monitor?.scaleFactor ?? menuScale;
+  const items = menuItems(request.mode);
+  let side: FanSide = "left";
+  if (monitor) {
+    const { position, size } = monitor.workArea;
+    const right = position.x + size.width;
+    const reach = Math.min(FAN_REACH * factor, size.width / 2);
+    const vertical = Math.min(FAN_HEIGHT * factor, size.height / 2);
+    if (x - position.x < reach && right - x > x - position.x) side = "right";
+    const backMargin = Math.min((items.length >= FULL_RING_MIN ? RING_REACH : FAN_BACK_REACH) * factor, size.width / 2);
+    const leftMargin = side === "left" ? reach : backMargin;
+    const rightMargin = side === "right" ? reach : backMargin;
+    x = Math.min(Math.max(x, position.x + leftMargin), right - rightMargin);
+    y = Math.min(Math.max(y, position.y + vertical), position.y + size.height - vertical);
   }
-  prepared = true;
+  if (!(await source.isVisible()) || version !== openVersion) return;
+
+  resetAll();
+  mode = request.mode;
+  l1Side = side;
+  showHub();
+  buildLevel1(items);
+  const physicalSize = size.toLogical(menuScale).toPhysical(factor);
+  await win.setPosition(new PhysicalPosition(
+    Math.round(x - physicalSize.width / 2),
+    Math.round(y - physicalSize.height / 2),
+  ));
+  if (!(await source.isVisible()) || version !== openVersion) return;
+  await win.show();
+  if (version !== openVersion) return;
+  opened = true;
+  bloomOpen();
+  await win.setFocus();
 }
 
-// —— 绽放展示（show 后由 focus 事件触发）——
+// —— 绽放展示 ——
 // 纯动画：不含任何异步查询与 DOM 重建，头像与扇面在同一帧起跑，节奏完全同步。
 function bloomOpen(): void {
   const radial = radialEl();
@@ -332,14 +472,22 @@ function bloomOpen(): void {
   layerEl()
     .querySelectorAll<SVGGElement>(".node--l1")
     .forEach((n) => n.classList.add("is-shown")); // 扇面逐项绽放（各自带 stagger 延迟）
-  void emitCountdownQuery(); // 询问主窗口面板当前状态，校正「已开启」高亮
+  if (mode === "main") void emitCountdownQuery();
 }
 
 // —— 点击某项：有子菜单则展开/收起二级，否则执行动作 ——
-async function onItemClick(item: RadialItem, deg: number): Promise<void> {
+async function onItemClick(item: RadialItem, node: SVGGElement, keyboard: boolean): Promise<void> {
   if (item.children && item.children.length) {
-    if (expandedId === item.id) collapseLevel2();
-    else expand(item, deg);
+    if (node.classList.contains("node--l2")) {
+      const parent = layerEl().querySelector<SVGGElement>(".node--l1.is-active");
+      if (!parent) return;
+      level2Page = item;
+      renderLevel2([
+        ...item.children,
+        { id: "level2-back", label: "返回", icon: ICONS.back, action: backLevel2 },
+      ], Number(parent.dataset.mid), keyboard);
+    } else if (expandedId === item.id) collapseLevel2();
+    else expand(item, Number(node.dataset.mid), keyboard);
     return;
   }
   await item.action?.();
@@ -360,7 +508,7 @@ function showClickIcon(node: SVGGElement): void {
 }
 
 // —— 展开父项的二级扇环（落在对应一级扇面之外，以父项角度为中心的相邻扇形）——
-function expand(item: RadialItem, parentMid: number): void {
+function expand(item: RadialItem, parentMid: number, keyboard: boolean): void {
   collapseLevel2(true);
   expandedId = item.id;
   const layer = layerEl();
@@ -368,30 +516,62 @@ function expand(item: RadialItem, parentMid: number): void {
     const isParent = g.dataset.id === item.id;
     g.classList.toggle("is-dim", !isParent); // 其余一级项淡出
     g.classList.toggle("is-active", isParent); // 高亮当前父项
+    if (isParent) g.setAttribute("aria-expanded", "true");
   });
-  const kids = item.children ?? [];
+  renderLevel2(item.children ?? [], parentMid, keyboard);
+}
+
+function renderLevel2(kids: RadialItem[], parentMid: number, keyboard: boolean, focusId?: string): void {
+  const layer = layerEl();
+  layer.querySelectorAll(".node--l2").forEach(node => node.remove());
+  indexItems(kids);
   const m = kids.length;
-  const total = m * L2_SPAN + (m - 1) * L2_GAP; // 二级扇形总跨度
+  const span = m === 3 ? L2_THREE_ITEM_SPAN : L2_SPAN;
+  const step = span + L2_GAP;
+  const total = m * step - L2_GAP; // 二级扇形总跨度
   const start = parentMid - total / 2; // 以父项角度为中心（不平分整环）
   const [ox, oy] = polarPt((L1_IN + L1_OUT) / 2, parentMid); // 绽放原点=父项质心
   let html = "";
   kids.forEach((kid, j) => {
-    const d1 = start + j * (L2_SPAN + L2_GAP);
-    html += nodeMarkup(kid, 2, d1, d1 + L2_SPAN, j * STAGGER, ox, oy);
+    const d1 = start + j * step;
+    html += nodeMarkup(kid, 2, d1, d1 + span, j * STAGGER, ox, oy);
   });
   layer.insertAdjacentHTML("beforeend", html);
   syncLabelHits(layer); // 二级标签同样需要命中层
-  const l2 = layer.querySelectorAll<SVGGElement>(".node--l2");
+  const l2 = Array.from(layer.querySelectorAll<SVGGElement>(".node--l2"));
   layer.getBoundingClientRect(); // 强制回流，使 is-shown 过渡从初始态重放
-  requestAnimationFrame(() => l2.forEach((n) => n.classList.add("is-shown")));
+  requestAnimationFrame(() => {
+    if (!expandedId || !l2[0]?.isConnected) return;
+    l2.forEach((n) => n.classList.add("is-shown"));
+    if (keyboard) {
+      const focus = l2.find(node => node.dataset.id === focusId) ?? l2.find(node => !node.hasAttribute("aria-disabled"));
+      focus?.focus();
+    }
+  });
 }
+
+function backLevel2(): void {
+  const parent = layerEl().querySelector<SVGGElement>(".node--l1.is-active");
+  const item = expandedId ? itemById.get(expandedId) : undefined;
+  if (!parent || !item?.children || !level2Page) {
+    collapseLevel2();
+    return;
+  }
+  const focusId = level2Page.id;
+  level2Page = null;
+  renderLevel2(item.children, Number(parent.dataset.mid), true, focusId);
+}
+
 // —— 收起二级环 ——
 function collapseLevel2(immediate = false): void {
-  layerEl()
-    .querySelectorAll<SVGGElement>(".node--l1")
-    .forEach((n) => n.classList.remove("is-dim", "is-active"));
-  const l2 = Array.from(layerEl().querySelectorAll<SVGGElement>(".node--l2"));
+  const layer = layerEl();
+  const parent = layer.querySelector<SVGGElement>(".node--l1.is-active");
+  const l2 = Array.from(layer.querySelectorAll<SVGGElement>(".node--l2"));
+  parent?.setAttribute("aria-expanded", "false");
+  if (!immediate && l2.some((node) => node === document.activeElement)) parent?.focus();
+  layer.querySelectorAll(".node--l1").forEach((node) => node.classList.remove("is-dim", "is-active"));
   expandedId = null;
+  level2Page = null;
   if (immediate) {
     l2.forEach((n) => n.remove());
     return;
@@ -401,28 +581,46 @@ function collapseLevel2(immediate = false): void {
 }
 
 // —— 关闭菜单 ——
-function closeMenu(): void {
+async function closeMenu(): Promise<void> {
+  openVersion++;
   hasFocused = false;
   opened = false;
-  resetAll(); // 瞬时归零：hide 是异步的，不归零会在窗口消失前闪出一帧「头像缩回去」
-  void win.hide();
+  resetAll();
+  await win.hide();
 }
 
 // —— 动作 ——
-async function toggleKeyboard(): Promise<void> {
-  const keyboard = await WebviewWindow.getByLabel("keyboard");
-  if (!keyboard) return;
-  await invoke("set_mode_visible", { mode: "keyboard", visible: !(await keyboard.isVisible()) });
-  closeMenu();
+async function switchMode(target: MenuOpenPayload["mode"]): Promise<void> {
+  await closeMenu();
+  await invoke("set_mode_visible", { mode: target, visible: true });
+  if (target === "yierbubu") await emitTo(target, "pet-show");
 }
 async function openSettings(): Promise<void> {
-  closeMenu();
-  const settings = await WebviewWindow.getByLabel("settings");
-  if (settings) {
-    await settings.show();
-    await settings.unminimize();
-    await settings.setFocus();
-  }
+  const activeMode = mode;
+  await closeMenu();
+  await emitTo("settings", `${activeMode}-open-settings`);
+}
+
+async function hideMode(): Promise<void> {
+  const activeMode = mode;
+  await closeMenu();
+  await invoke("set_mode_visible", { mode: activeMode, visible: false });
+}
+
+async function resetPosition(): Promise<void> {
+  await closeMenu();
+  await invoke("reset_mode_position");
+}
+
+async function toggleDesktopOption(key: keyof DesktopOptions): Promise<void> {
+  const value = !desktop[key];
+  await closeMenu();
+  await setDesktopOptions({ [key]: value });
+}
+
+async function startPetExit(): Promise<void> {
+  await closeMenu();
+  await emitTo("yierbubu", "pet-exit");
 }
 
 async function persistMenuConfig(next: AppConfig): Promise<void> {
@@ -437,6 +635,7 @@ async function persistMenuConfig(next: AppConfig): Promise<void> {
 }
 
 async function toggleQuietMode(): Promise<void> {
+  const version = openVersion;
   const next: AppConfig = {
     ...current,
     appMode: current.appMode === "doNotDisturb" ? "companion" : "doNotDisturb",
@@ -448,7 +647,9 @@ async function toggleQuietMode(): Promise<void> {
     durationMs: 2400,
     source: next.appMode === "doNotDisturb" ? "rest" : undefined,
   });
-  window.setTimeout(closeMenu, 180);
+  window.setTimeout(() => {
+    if (version === openVersion) void closeMenu();
+  }, 180);
 }
 
 /** 切换下班倒计时面板（面板的显隐与定位由主窗口统一管理，本窗口只发请求） */
@@ -456,12 +657,23 @@ function toggleCountdown(): void {
   void emitCountdownToggle();
 }
 
-// —— 渲染中心头像 ——
-async function render(): Promise<void> {
-  const c = current.activeCharacter;
+let classicAvatar = "";
+function showHub(): void {
   const avatar = el<HTMLImageElement>("hub-avatar");
-  avatar.src = await getAvatarSrc(c, current.avatarIds[c]);
-  radialEl().dataset.character = c;
+  const glyph = el("hub-glyph");
+  const keyboard = mode === "keyboard";
+  avatar.hidden = keyboard;
+  glyph.hidden = !keyboard;
+  if (keyboard) return;
+  avatar.src = mode === "main"
+    ? classicAvatar
+    : avatarUrl(loadPreferences().character === "布布" ? "bubu" : "yier");
+}
+
+async function render(): Promise<void> {
+  const character = current.activeCharacter;
+  classicAvatar = await getAvatarSrc(character, current.avatarIds[character]);
+  if (mode === "main") showHub();
   applyModeActive();
 }
 async function main(): Promise<void> {
@@ -470,39 +682,63 @@ async function main(): Promise<void> {
   document.addEventListener("dragstart", (e) => e.preventDefault());
 
   current = await loadConfig();
+  await watchDesktopOptions((options) => { desktop = options; });
   setHiddenBuiltins(current.hiddenBuiltins);
-  buildLevel1();
-  // 弹出前准备：尽早注册，别让主窗口在 show 之前发来的朝向事件落空
-  await onMenuPrepare((side) => prepareMenu(side));
+  el("hub-glyph").innerHTML = iconSvg(ICONS.keyboard);
   await render();
 
   // 点击中心头像：有二级则收起，否则关闭菜单
   el("hub").addEventListener("click", (e) => {
     e.stopPropagation();
-    if (expandedId) collapseLevel2();
-    else closeMenu();
+    if (expandedId) backLevel2();
+    else void closeMenu();
   });
-  // 点击委托：命中扇面项则执行/展开，点击空白背景则关闭
-  radialEl().addEventListener("click", (e) => {
-    const g = (e.target as Element).closest?.(".node") as SVGGElement | null;
-    if (g) {
-      const item = itemById.get(g.dataset.id || "");
-      if (item && !g.classList.contains("is-pressed")) {
-        // 保留一小段按下态，让用户明确看到点击已经命中。
-        g.classList.add("is-pressed");
-        showClickIcon(g);
-        window.setTimeout(() => g.classList.remove("is-pressed"), 220);
-        void onItemClick(item, parseFloat(g.dataset.mid || String(sideDeg(l1Side))));
-      }
-      return; // 命中菜单项：不关闭菜单
+  const activateNode = (node: SVGGElement, keyboard = false) => {
+    const item = itemById.get(node.dataset.id ?? "");
+    if (!opened || !item || item.current || node.classList.contains("is-pressed")) return;
+    if (!item.children) {
+      node.classList.add("is-pressed");
+      showClickIcon(node);
+      window.setTimeout(() => node.classList.remove("is-pressed"), 220);
     }
-    closeMenu(); // 点击空白背景：关闭
+    void onItemClick(item, node, keyboard).catch((error) => {
+      console.error("执行菜单操作失败:", error);
+    });
+  };
+  radialEl().addEventListener("click", (event) => {
+    const node = (event.target as Element).closest<SVGGElement>(".node");
+    if (node) activateNode(node);
+    else void closeMenu();
   });
-  // Esc：先收二级，否则关闭
-  document.addEventListener("keydown", (e) => {
-    if (e.key !== "Escape") return;
-    if (expandedId) collapseLevel2();
-    else closeMenu();
+  document.addEventListener("keydown", (event) => {
+    if (!opened) return;
+    if (event.key === "Escape" || event.key === "Tab") {
+      event.preventDefault();
+      if (event.key === "Escape" && expandedId) backLevel2();
+      else void closeMenu();
+      return;
+    }
+    const nodes = Array.from(layerEl().querySelectorAll<SVGGElement>(expandedId ? ".node--l2" : ".node--l1"));
+    const index = nodes.findIndex((node) => node === document.activeElement);
+    let next: number;
+    switch (event.key) {
+      case "Home": next = 0; break;
+      case "End": next = nodes.length - 1; break;
+      case "ArrowDown":
+      case "ArrowRight": next = (index + 1) % nodes.length; break;
+      case "ArrowUp":
+      case "ArrowLeft": next = index <= 0 ? nodes.length - 1 : index - 1; break;
+      case "Enter":
+      case " ":
+        if (index >= 0) {
+          event.preventDefault();
+          activateNode(nodes[index], true);
+        }
+        return;
+      default: return;
+    }
+    event.preventDefault();
+    nodes[next]?.focus();
   });
 
   // 配置变更后同步中心头像，并按需更新快捷菜单
@@ -511,7 +747,11 @@ async function main(): Promise<void> {
     current = next;
     setHiddenBuiltins(current.hiddenBuiltins); // 同步内置隐藏，避免头像解析到已隐藏造型
     await render();
-    if (menuChanged) buildLevel1();
+    if (menuChanged && mode === "main") {
+      collapseLevel2(true);
+      buildLevel1();
+      if (opened) bloomOpen();
+    }
     applyModeActive();
   });
   // 自定义素材增删后刷新缓存并重绘
@@ -525,28 +765,12 @@ async function main(): Promise<void> {
     applyCountdownActive();
   });
 
-  // 失焦即隐藏；获得焦点时（新一次弹出）重放绽放
   await win.onFocusChanged(({ payload: focused }) => {
-    if (focused) {
-      hasFocused = true;
-      if (!opened) {
-        opened = true;
-        // 正常情况下朝向已由 prepareMenu 定好；万一事件缺失（窗口尚未就绪），
-        // 本次先按缓存朝向播放（绝不中途重建 → 不闪），异步校正留到下次弹出生效。
-        if (!prepared) {
-          void resolveFanSide().then((s) => {
-            l1Side = s;
-          });
-        }
-        prepared = false;
-        bloomOpen();
-      }
-    } else if (hasFocused) {
-      hasFocused = false;
-      opened = false;
-      resetAll(); // 与 closeMenu 一致：瞬时归零，避免消失前闪出收回动画
-      void win.hide();
-    }
+    if (focused) hasFocused = true;
+    else if (hasFocused) void closeMenu();
+  });
+  await win.listen<MenuOpenPayload>(EVENTS.menuOpen, ({ payload }) => {
+    void showMenu(payload).catch((error) => console.error("打开菜单失败:", error));
   });
 }
 

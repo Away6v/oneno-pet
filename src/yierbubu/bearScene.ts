@@ -1,4 +1,5 @@
-import { aKey, drawKeyboard, keyboardCenterX, keyPoint, type Facing, type KeyPlacement } from './keyboard';
+import type { LayoutId } from '../keyboard/keyboard-layout';
+import { aKey, clipAboveKeyboard, drawKeyboard, keyboardCenterX, keyPoint, type Facing, type KeyPlacement } from './keyboard';
 import { drawMouse, mouseHome, type MousePosition } from './mouse';
 import { drawSwivelChair, type ChairMotion } from './swivelChair';
 import { drawChairFeet, drawChairHands, drawChairTorso, seatedWeight } from './chairLimbs';
@@ -8,7 +9,7 @@ import {
   drawShockSparks, drawSleepMouth, drawSleepTorsoAndLeftArm, drawTeaEye, drawTeaMouth, drawTeaMugAndArms, drawZzz,
   type BearIdlePose,
 } from './idleActions';
-import { clamp, clipAboveKeyboard, mix, oval, smoothStep } from './drawUtils';
+import { clamp, mix, oval, smoothStep } from './drawUtils';
 import { drawWhistleEye, drawWhistleMouth, drawWhistleNotes } from './whistle';
 import { drawNosePickEye, drawNosePickMouth, drawNosePickPaw } from './nosePick';
 
@@ -571,10 +572,45 @@ function poseCenterReach(pose: PawPose, keyX: number, keyY: number, bothExtended
   };
 }
 
+function poseMouseReach(pose: PawPose): PawPose {
+  if (!pose.mouseReach) return pose;
+
+  const root = { x: 64, y: 151 };
+  const { palm } = pose;
+  const length = Math.hypot(palm.x - root.x, palm.y - root.y);
+  // 沿肩到掌心的方向成对布置轮廓。鼠标上移时缩短臂长，前臂宽度仍与圆掌相称。
+  const angle = Math.atan2(root.x - palm.x, palm.y - root.y);
+  const across = { x: Math.cos(angle), y: Math.sin(angle) };
+  const guide = mixPoint(root, palm, 0.48);
+  const radius = palmRadius * 0.92;
+  const weight = pose.mouseReach * smoothStep((length - 8) / 16);
+
+  return {
+    ...pose,
+    shoulder: mixPoint(pose.shoulder, offset(root, across, -palmRadius), weight),
+    armpit: mixPoint(pose.armpit, offset(root, across, palmRadius), weight),
+    outerControl: mixPoint(pose.outerControl, offset(guide, across, -radius), weight),
+    innerControl: mixPoint(pose.innerControl, offset(guide, across, radius), weight),
+    angle: mix(pose.angle, angle, weight),
+    palmRadius: mix(pose.palmRadius, radius, weight),
+    palmTangent: mix(pose.palmTangent, Math.min(12, length * 0.27), weight),
+  };
+}
+
 function drawFrontPaw(ctx: CanvasRenderingContext2D, pose: PawPose, overlap: number): Path2D {
-  const { palm, shoulder, outerControl, innerShoulder = pose.armpit, innerControl, chest, angle, palmRadius, palmTangent } = pose;
-  const acrossX = Math.cos(angle);
-  const acrossY = Math.sin(angle);
+  const { shoulder, innerShoulder = pose.armpit, chest, angle, palmTangent } = pose;
+  const across = { x: Math.cos(angle), y: Math.sin(angle) };
+  const shoulderCenter = mixPoint(shoulder, innerShoulder, 0.5);
+  const armLength = Math.hypot(pose.palm.x - shoulderCenter.x, pose.palm.y - shoulderCenter.y);
+  // 伸手够远键时收窄前臂，圆掌沿伸展方向补足距离，保留按键落点。
+  const keyReach = pose.reach - pose.mouseReach;
+  const taper = smoothStep((armLength - 34) / 22) * smoothStep((keyReach - 0.44) / 0.48);
+  const shrink = 2.4 * taper;
+  const palmRadius = pose.palmRadius - shrink;
+  const palm = offset(pose.palm, { x: -across.y, y: across.x }, shrink);
+  const outerControl = offset(pose.outerControl, across, shrink);
+  const innerControl = offset(pose.innerControl, across, -shrink);
+  const { x: acrossX, y: acrossY } = across;
   const pawOffsetX = acrossX * palmRadius;
   const pawOffsetY = acrossY * palmRadius;
   const outerX = palm.x - pawOffsetX;
@@ -680,7 +716,7 @@ function posePaw(motion: PawMotion | null, reach: number, mirrored: boolean, bot
     headDip: clamp((key.y - 165) / 43, 0, 1),
     forwardReach: 0,
   }, key.y, bothExtended);
-  return poseCenterReach(pose, x, key.y, bothExtended);
+  return poseMouseReach(poseCenterReach(pose, x, key.y, bothExtended));
 }
 
 function positionShoulder(pose: PawPose, neckLift: number, frontOverlap = 0): void {
@@ -758,15 +794,17 @@ export interface Workstation {
   pressDepths: ReadonlyMap<KeyPlacement, number>;
   mouse: MousePosition;
   devicesFacePet: boolean;
+  keyboardLayout: LayoutId;
 }
 
 export function drawWorkstation(
-  ctx: CanvasRenderingContext2D, { pressDepths, mouse, devicesFacePet }: Workstation, character: Character, opacity = 1,
+  ctx: CanvasRenderingContext2D, { pressDepths, mouse, devicesFacePet, keyboardLayout }: Workstation,
+  character: Character, opacity = 1,
 ): void {
   if (opacity === 0) return;
   ctx.save();
   ctx.globalAlpha *= opacity;
-  drawKeyboard(ctx, pressDepths, character, devicesFacePet);
+  drawKeyboard(ctx, pressDepths, character, devicesFacePet, keyboardLayout);
   drawMouse(ctx, mouse, character === '一二', devicesFacePet);
   ctx.restore();
 }

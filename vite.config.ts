@@ -33,7 +33,6 @@ export default defineConfig({
         countdown: fileURLToPath(new URL("./countdown.html", import.meta.url)),
         keyboard: fileURLToPath(new URL("./keyboard.html", import.meta.url)),
         yierbubu: fileURLToPath(new URL("./yierbubu.html", import.meta.url)),
-        yierbubuMenu: fileURLToPath(new URL("./yierbubu-menu.html", import.meta.url)),
       },
     },
   },

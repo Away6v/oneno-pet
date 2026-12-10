@@ -76,7 +76,6 @@ body {
   transform: translate(-50%, -50%) scale(1);
 }
 .radial.is-open .hub:hover {
-  transform: translate(-50%, -50%) scale(1.06);
   box-shadow: 0 6px 15px rgba(74, 59, 51, 0.24),
     0 2px 6px rgba(74, 59, 51, 0.14);
 }
@@ -90,6 +89,16 @@ body {
   box-shadow: inset 0 0 0 1px rgba(74, 59, 51, 0.06);
   -webkit-user-drag: none;
 }
+
+.hub-glyph {
+  display: grid;
+  height: 100%;
+  place-items: center;
+  color: var(--accent-dark);
+}
+
+.hub-glyph svg { width: 24px; height: 24px; }
+.hub [hidden] { display: none; }
 
 /* ── 扇面节点（一级 / 二级通用）── */
 /* transform-origin 由内联 style 指定（一级=窗口中心，二级=父项质心）；transform-box 令其按 viewBox 坐标解析。
@@ -110,19 +119,26 @@ body {
   opacity: 0.26 !important;
 }
 
-/* 扇面本体：洁净暖白 + 极细暖描边 + 柔和投影；仅扇面可点击 */
+/* 扇面只负责绘制，悬浮和按下的缩放不改变命中区域。 */
 .node-sector {
   fill: var(--bg);
   stroke: rgba(74, 59, 51, 0.16);
   stroke-width: 1;
   stroke-linejoin: round;
-  pointer-events: auto;
-  cursor: pointer;
+  pointer-events: none;
   filter: drop-shadow(0 2px 4px rgba(74, 59, 51, 0.16));
   /* transform-origin 由内联 style 指定（与所在节点同一绽放原点）：
      hover 外扩时朝「远离圆心」的方向推出去，和绽放方向一致 */
   transform-box: view-box;
   transition: fill 0.18s ease, stroke 0.18s ease, transform 0.22s ease;
+}
+.node-sector-hit {
+  fill: transparent;
+  pointer-events: none;
+}
+.node.is-shown .node-sector-hit {
+  pointer-events: visibleFill;
+  cursor: pointer;
 }
 .node-glyph {
   pointer-events: none;
@@ -168,10 +184,13 @@ body {
   pointer-events: none;
 }
 
-.node:hover .node-sector {
+.node:hover .node-sector,
+.node:focus-visible .node-sector {
   fill: var(--tint);
   transform: scale(1.06); /* 悬浮时朝外推一点，手感更「活」 */
 }
+.node:focus { outline: none; }
+.node:focus-visible .node-sector { stroke: var(--accent-dark); stroke-width: 2; }
 
 /* 点击反馈：菜单关闭前保留一个短促的按下缩放与高亮。 */
 .node.is-pressed .node-sector {
@@ -191,9 +210,6 @@ body {
   fill: #f8e8e3;
 }
 /* 展开时高亮当前父项：主强调色实心扇面 */
-.node--parent.is-active {
-  color: #fff;
-}
 .node--parent.is-active .node-sector {
   fill: var(--accent);
   stroke: var(--accent-dark);
@@ -205,11 +221,7 @@ body {
   visibility: hidden !important;
 }
 
-/* 标签：平时隐藏，悬浮时浮现在外弧之外；白色描边形成柔光衬底（桌面上背景不可控，衬底必须有）。
-   pointer-events 保持 auto 且用 visibility 做显隐 —— 两个作用：
-   ① 鼠标从扇面移到标签上时 :hover 不丢，标签不会「刚露头就缩回去」；
-   ② 点标签等于点这一项（click 委托靠 closest('.node') 反查）。
-   注意不能用 opacity:0 来藏：透明元素照样吃鼠标事件，会在窗口空白处留下几块隐形可点区。 */
+/* 标签浮在外弧之外，文字动画不参与命中，由固定矩形接收鼠标操作。 */
 .node-label {
   font-size: 12px;
   font-weight: 700;
@@ -224,12 +236,13 @@ body {
   transform: translate(var(--lx, 0px), var(--ly, 0px));
   opacity: 0;
   visibility: hidden;
-  cursor: pointer;
+  pointer-events: none;
   /* 收起：立即淡出，淡完再真正隐藏（否则中途还能被点中） */
   transition: opacity 0.14s ease, visibility 0s linear 0.14s,
     transform 0.2s ease, fill 0.18s ease;
 }
-.node:hover .node-label {
+.node:hover .node-label,
+.node:focus-visible .node-label {
   opacity: 1;
   visibility: visible;
   fill: var(--accent-dark);
@@ -243,10 +256,7 @@ body {
   fill: var(--danger);
 }
 
-/* 已开启的开关型菜单项（如下班倒计时）：主强调色实心扇面 + 白色图标与标签 */
-.node--on {
-  color: #fff;
-}
+/* 开启状态用强调色底标记，深色图标保持清晰。 */
 .node--on .node-sector {
   fill: var(--accent);
   stroke: var(--accent-dark);
@@ -255,9 +265,7 @@ body {
 .node--on:hover .node-sector {
   fill: var(--accent);
 }
-/* ⚠️ 不要再给「已开启」项写 `.node--on:hover .node-label { fill: #fff }` ——
-   标签浮在扇面**之外**，不在那块强调色实心底上，白字配白描边在浅色桌面上等于看不见。
-   让它走通用的 --accent-dark 即可。 */
+.node[aria-disabled="true"] :is(.node-sector-hit, .node-hit) { cursor: default; }
 
 /* ── 归零态（窗口隐藏期间）── */
 /* hide 后立刻挂上：瞬时清掉所有过渡与延迟，让状态归零不留动画残影，

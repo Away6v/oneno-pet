@@ -1,0 +1,9 @@
+:root.show-desktop-area::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 2;
+  box-sizing: border-box;
+  border: 1px dashed #c7f52b;
+  pointer-events: none;
+}

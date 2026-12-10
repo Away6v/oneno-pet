@@ -16,8 +16,6 @@
     "core:window:allow-unmaximize",
     "dialog:allow-open",
     "updater:default",
-    "core:window:allow-set-ignore-cursor-events",
-    "core:window:allow-set-always-on-top",
     "core:window:allow-set-size",
     "core:window:allow-set-position"
   ]
